@@ -946,7 +946,6 @@ function mkSB() {
     DEVMEM = d; try { localStorage.setItem('nn_dev', d); } catch (e) {}
     return d;
   }
-  var liveSrv = A.live;
   A.presInit = function () {
     if (PR.ch || !ME) return;
     try {
@@ -964,7 +963,7 @@ function mkSB() {
     if (!force && sig === PR.sig && Date.now() - PR.at < 20000) return;
     PR.sig = sig; PR.at = Date.now();
     try {
-      if (on) PR.ch.track({ uid: ME.id, name: ME.name, college: ME.college || '', subject: SS.label || '', topic: SS.topic || '', status: SS.status === 'break' ? 'break' : 'live', mode: SS.mode, seconds: secs(), av: /^https?:/.test(ME.avatar_url || '') ? ME.avatar_url : '' });
+      if (on) PR.ch.track({ ts: Date.now(), uid: ME.id, name: ME.name, college: ME.college || '', subject: SS.label || '', topic: SS.topic || '', status: SS.status === 'break' ? 'break' : 'live', mode: SS.mode, seconds: secs(), av: /^https?:/.test(ME.avatar_url || '') ? ME.avatar_url : '' });
       else PR.ch.untrack();
     } catch (e) {}
   };
@@ -972,9 +971,9 @@ function mkSB() {
     var list = [];
     if (PR.ch && PR.ready) {
       var st = PR.ch.presenceState();
-      Object.keys(st).forEach(function (k) { var a = st[k], p = a && a[a.length - 1]; if (p && p.name) list.push({ name: p.name, college: p.college, subject: p.subject, topic: p.topic, seconds: p.seconds || 0, status: p.status, mode: p.mode, me: !!ME && p.uid === ME.id, avatar_url: p.av || '' }); });
+      Object.keys(st).forEach(function (k) { var a = st[k], p = a && a[a.length - 1]; if (p && p.name && p.ts && Math.abs(Date.now() - p.ts) < 300000) list.push({ uid: p.uid, name: p.name, college: p.college, subject: p.subject, topic: p.topic, seconds: p.seconds || 0, status: p.status, mode: p.mode, me: !!ME && p.uid === ME.id, avatar_url: p.av || '' }); });
       list.sort(function (a, b) { return (a.status === 'live' ? 0 : 1) - (b.status === 'live' ? 0 : 1) || b.seconds - a.seconds; });
-    } else if (PR.bad) { var r = await liveSrv(); list = (r && r.list) || []; }
+    }
     return { reading: list.filter(function (x) { return x.status === 'live'; }).length, brk: list.filter(function (x) { return x.status === 'break'; }).length, list: list };
   };
   /* ---- one number = one device ---- */
@@ -1029,7 +1028,7 @@ function tick() {
       if (SS && SS.prompting && Date.now() > SS.autoEnd) { closeModal(); sessEnd().then(function () { toast('টাইমার থেমে গেছে'); if (V.n === 'room') render(); }); }
     }
   }
-  if (tickN % 25 === 0 && !document.hidden) refreshLive();
+  if (tickN % 25 === 0) { if (!document.hidden) refreshLive(); else if (SS && API.presTrack) API.presTrack(); }
   if (tickN % 60 === 0 && !document.hidden) devCheck();
 }
 setInterval(tick, 1000);
@@ -1788,15 +1787,25 @@ VIEWS.admin = async function (tk) {
       await refreshLive(); if (tk !== RT) return;
       h = '<div id="anow"></div>';
     } else if (AS.tab === 'msg') {
-      var mr = AS.mr || 'week', tp;
-      if (mr === 'all') { if (!AS.st) AS.st = await API.adminStudents(); tp = AS.st.filter(function (x) { return x.role !== 'admin' && !x.blocked; }).sort(function (x, y) { return y.secs - x.secs; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, seconds: x.secs }; }); }
-      else if (mr === 'live') tp = await API.adminLive();
+      if (!AS.st) AS.st = await API.adminStudents();
+      var mr = AS.mr || 'all', G = MGROUP[mr], tp;
+      if (G) tp = mStudents().filter(G.f).sort(G.s || function (x, y) { return mAvg(y) - mAvg(x); }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, info: 'দিনে ' + bn(Math.round(mAvg(x))) + ' মি · ' + (x.tot ? 'নম্বর ' + bn(pct(x.cor, x.tot)) + '%' : 'পরীক্ষা নেই') }; });
+      else if (mr === 'live') { await refreshLive(); tp = LIVE.list.filter(function (x) { return x.uid && x.status === 'live'; }).map(function (x) { return { id: x.uid, name: x.name, phone: '', seconds: x.seconds }; }); }
       else tp = await API.adminTop(mr, 20);
+      if (mr === 'top') tp = tp.slice(0, MCUT.top);
       if (tk !== RT) return;
-      h = '<div class="chips" style="margin-bottom:10px">' + [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস'], ['live', 'এখন পড়ছে'], ['all', 'সব ছাত্র']].map(function (x) { return '<button class="chip ' + (mr === x[0] ? 'on' : '') + '" data-a="mrange" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-        '<div class="card edge"><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="mb" maxlength="400">{name}, দারুণ পড়ছো! এভাবেই চালিয়ে যাও।</textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="mimg" accept="image/*"></div><button class="btn pri full" data-a="msend">' + ic('mega') + 'নির্বাচিতদের পাঠাও</button></div>' +
+      var chip = function (k, l) { return '<button class="chip ' + (mr === k ? 'on' : '') + '" data-a="mrange" data-v="' + k + '">' + l + '</button>'; };
+      var cut = function (k, l) { return '<div class="f"><label>' + l + '</label><input type="number" inputmode="numeric" min="0" id="cut_' + k + '" value="' + MCUT[k] + '"></div>'; };
+      h = '<div class="muted sm">সবাই ও সেরা</div><div class="chips" style="margin-bottom:8px">' + chip('all', 'সব ছাত্র') + chip('top', 'সেরা শিক্ষার্থী') + '</div>' +
+        '<div class="muted sm">পড়ার সময় অনুযায়ী</div><div class="chips" style="margin-bottom:8px">' + chip('more', 'বেশি পড়ে') + chip('mid', 'মাঝামাঝি') + chip('less', 'কম পড়ে') + chip('lazy', 'ফাঁকিবাজ') + '</div>' +
+        '<div class="muted sm">পরীক্ষার ফল অনুযায়ী</div><div class="chips" style="margin-bottom:8px">' + chip('good', 'ভালো') + chip('avg', 'মধ্যম') + chip('bad', 'খারাপ') + chip('noex', 'পরীক্ষা দেয়নি') + '</div>' +
+        '<div class="muted sm">শীর্ষ ২০ ও লাইভ</div><div class="chips" style="margin-bottom:10px">' + chip('day', 'আজ') + chip('week', 'এই সপ্তাহ') + chip('month', 'এই মাস') + chip('live', 'এখন পড়ছে') + '</div>' +
+        '<details class="card"' + (AS.cutOpen ? ' open' : '') + '><summary class="b">গ্রুপের সীমা বদলান</summary><div style="margin-top:10px">' +
+        cut('low', 'কম পড়ে: দিনে গড়ে এত মিনিটের নিচে') + cut('high', 'বেশি পড়ে: দিনে গড়ে এত মিনিট বা বেশি') + cut('bad', 'খারাপ: নম্বর এত % এর নিচে') + cut('good', 'ভালো: নম্বর এত % বা বেশি') + cut('away', 'ফাঁকিবাজ: এত দিন ধরে আসেনি') + cut('top', 'সেরা: প্রথম কতজন') +
+        '<button class="btn ghost full" data-a="mcut">সীমা প্রয়োগ করো</button></div></details>' +
+        '<div class="card edge"><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="mb" maxlength="400" data-in="mdraft">' + esc(AS.draft[mr] != null ? AS.draft[mr] : (MTEXT[mr] || MTEXT.all)) + '</textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="mimg" accept="image/*"></div><button class="btn pri full" data-a="msend">' + ic('mega') + '<span id="mcount">পাঠাও</span></button></div>' +
         '<input class="inp" placeholder="নাম / নম্বর খুঁজুন…" data-in="msq" style="width:100%;margin:10px 0"><button class="btn ghost full" style="margin-bottom:10px" data-a="mall">সব নির্বাচন / বাতিল</button>' +
-        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp mrow" data-q="' + esc((s.name + ' ' + s.phone).toLowerCase()) + '" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + ((mr === 'live' || (mr !== 'all' && i < 10)) ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><b class="yel">' + hrs(s.seconds) + '</b></label>'; }).join('') : '<div class="empty">কোনো তথ্য নেই</div>');
+        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp mrow" data-q="' + esc((s.name + ' ' + (s.phone || '')).toLowerCase()) + '" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + (mr !== 'all' ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><span class="yel xs" style="text-align:right">' + (s.info || hrs(s.seconds)) + '</span></label>'; }).join('') : '<div class="empty">এই গ্রুপে কেউ নেই</div>');
     } else {
       var nt = await API.notices(); if (tk !== RT) return;
       h = liveForm(await API.liveGet().catch(function () { return null; })) + '<div class="card edge"><div class="f"><label>শিরোনাম</label><input id="nt" maxlength="80"></div><div class="f"><label>বার্তা</label><textarea id="nb" maxlength="400"></textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="nimg" accept="image/*"></div><label class="chk"><input type="checkbox" id="np" checked><span>উপরে পিন করো</span></label><button class="btn pri full" data-a="nadd">' + ic('mega') + 'নোটিশ দাও</button></div>' +
@@ -1804,12 +1813,62 @@ VIEWS.admin = async function (tk) {
     }
   } catch (e) { h = '<div class="empty">লোড করা যায়নি<br><small>' + esc(errMsg(e)) + '</small></div>'; }
   if (tk !== RT) return; $('#abody').innerHTML = h;
-  if (AS.tab === 'dash') paintLiveBox(); if (AS.tab === 'stu' && AS.st) stuRows(); if (AS.tab === 'now') paintNow();
+  if (AS.tab === 'dash') paintLiveBox(); if (AS.tab === 'stu' && AS.st) stuRows(); if (AS.tab === 'now') paintNow(); if (AS.tab === 'msg') mCount();
+};
+var MCUT = { low: 30, high: 120, bad: 40, good: 70, away: 3, top: 10 };
+try { Object.assign(MCUT, JSON.parse(localStorage.getItem('nn_mcut') || '{}')); } catch (e) {}
+AS.draft = {};
+var MTEXT = {
+  all: '{name}, আজও একটু সময় করে পড়তে বসো। শুভকামনা রইল।',
+  top: '{name}, তুমি আমাদের সেরা শিক্ষার্থীদের একজন! এই ধারা ধরে রাখো।',
+  more: '{name}, দারুণ পড়ছো! এভাবেই চালিয়ে যাও।',
+  mid: '{name}, ভালো চলছে। প্রতিদিন আরেকটু বেশি পড়লে অনেক এগিয়ে যাবে।',
+  less: '{name}, পড়ার সময় একটু কম হচ্ছে। আজ থেকে অল্প অল্প করে বাড়াও।',
+  lazy: '{name}, অনেক দিন ঠিকমতো পড়া হচ্ছে না। আজই আবার শুরু করো, আমরা পাশে আছি।',
+  good: '{name}, পরীক্ষায় খুব ভালো করছো! অভিনন্দন।',
+  avg: '{name}, ফল মোটামুটি ভালো। ভুল প্রশ্নগুলো আবার দেখলে আরও ভালো হবে।',
+  bad: '{name}, ফল নিয়ে মন খারাপ কোরো না। মিস্টেক বক্স থেকে ভুলগুলো আবার অনুশীলন করো।',
+  noex: '{name}, এখনো যথেষ্ট পরীক্ষা দাওনি। আজ একটা প্র্যাকটিস পরীক্ষা দিয়ে দেখো।'
+};
+MTEXT.day = MTEXT.week = MTEXT.month = MTEXT.live = MTEXT.more;
+function mStudents() { return (AS.st || []).filter(function (x) { return x.role !== 'admin' && !x.blocked; }); }
+function mDays(t) { var v = t ? (Date.now() - new Date(t).getTime()) / 864e5 : 0; return v > 0 ? v : 0; }
+function mAvg(x) { return (x.secs || 0) / 60 / Math.max(1, Math.ceil(mDays(x.created_at))); }
+function mScore(x) { return x.tot >= 10 ? pct(x.cor, x.tot) : null; }
+var MGROUP = {
+  all: { f: function () { return true; } },
+  top: { f: function (x) { return x.secs > 0; }, s: function (a, b) { return b.secs - a.secs; } },
+  more: { f: function (x) { return mAvg(x) >= MCUT.high; } },
+  mid: { f: function (x) { return mAvg(x) >= MCUT.low && mAvg(x) < MCUT.high; } },
+  less: { f: function (x) { return mAvg(x) < MCUT.low; } },
+  lazy: { f: function (x) { return mDays(x.created_at) >= MCUT.away && mDays(x.last_seen || x.created_at) >= MCUT.away; } },
+  good: { f: function (x) { var p = mScore(x); return p !== null && p >= MCUT.good; } },
+  avg: { f: function (x) { var p = mScore(x); return p !== null && p >= MCUT.bad && p < MCUT.good; } },
+  bad: { f: function (x) { var p = mScore(x); return p !== null && p < MCUT.bad; } },
+  noex: { f: function (x) { return mScore(x) === null; } }
+};
+function mCount() { var e = $('#mcount'); if (e) e.textContent = bn(document.querySelectorAll('.mck:checked').length) + ' জনকে পাঠাও'; }
+document.addEventListener('change', function (e) { if (e.target && e.target.classList && e.target.classList.contains('mck')) mCount(); });
+ACT.mdraft = function (t) { AS.draft[AS.mr || 'all'] = t.value; };
+ACT.mcut = function () {
+  Object.keys(MCUT).forEach(function (k) { var e = $('#cut_' + k), v = e ? parseInt(e.value, 10) : NaN; if (v >= 0) MCUT[k] = v; });
+  try { localStorage.setItem('nn_mcut', JSON.stringify(MCUT)); } catch (e) {}
+  AS.cutOpen = false; toast('সীমা বদলানো হয়েছে'); render();
+};
+ACT.mone = function (t) {
+  var id = t.dataset.id, u = (AS.st || []).filter(function (x) { return String(x.id) === id; })[0]; if (!u) return;
+  modal('<h3>' + esc(u.name) + ' কে মেসেজ</h3><div class="chips" style="margin-bottom:10px">' + [['more', 'প্রশংসা'], ['mid', 'উৎসাহ'], ['less', 'কম পড়ছে'], ['bad', 'ফল খারাপ']].map(function (x) { return '<button class="chip" data-a="mtpl" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="dmb" maxlength="400" placeholder="যা ইচ্ছা লিখুন…"></textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="dmimg" accept="image/*"></div><div class="row"><button class="btn ghost full" data-a="close">বন্ধ</button><button class="btn pri full" data-a="msendone" data-id="' + esc(id) + '">পাঠাও</button></div>');
+};
+ACT.mtpl = function (t) { var e = $('#dmb'); if (e) e.value = MTEXT[t.dataset.v]; };
+ACT.msendone = async function (t) {
+  var b = ($('#dmb').value || '').trim(); if (!b) { toast('মেসেজ লিখুন'); return; }
+  if (t.disabled) return; t.disabled = true;
+  try { var im = await pickImg('#dmimg'); await API.adminSend([t.dataset.id], b, im); closeModal(); toast('মেসেজ পাঠানো হয়েছে'); } catch (e) { t.disabled = false; toast(errMsg(e)); }
 };
 function stuRows() {
   var q = AS.q.toLowerCase(), l = AS.st.filter(function (s) { return !q || (s.name + ' ' + s.phone + ' ' + (s.college || '')).toLowerCase().indexOf(q) >= 0; });
   $('#acount').textContent = bn(l.length) + ' জন';
-  $('#atb').innerHTML = l.slice(0, 300).map(function (s) { return '<div class="card"><div class="row sp"><b>' + esc(s.name) + '</b>' + (s.role === 'admin' ? '<span class="badge">অ্যাডমিন</span>' : s.blocked ? '<span class="badge r">ব্যান</span>' : '<span class="badge g">চালু</span>') + '</div><div style="margin-top:6px"><a href="tel:' + esc(s.phone) + '" class="yel b">' + esc(s.phone) + '</a> · ' + esc(s.course || '') + '</div><div class="muted sm">' + esc(s.college || '') + (s.district ? ' · ' + esc(distBn(s.district)) : '') + '</div><div class="muted xs">পড়েছে ' + hrs(s.secs) + ' · পরীক্ষা ' + bn(s.att) + ' · শেষ দেখা ' + ago(s.last_seen) + '</div><div class="row" style="margin-top:10px"><button class="btn sm full" data-a="astu" data-id="' + esc(s.id) + '">বিস্তারিত</button>' + (s.role === 'admin' ? '' : '<button class="btn sm full ' + (s.blocked ? 'ok' : 'danger') + '" data-a="aban" data-id="' + esc(s.id) + '" data-f="' + (s.blocked ? '0' : '1') + '">' + (s.blocked ? 'আনব্যান' : 'ব্যান') + '</button>') + '</div></div>'; }).join('') || '<div class="card empty">কোনো মেম্বার নেই</div>';
+  $('#atb').innerHTML = l.slice(0, 300).map(function (s) { return '<div class="card"><div class="row sp"><b>' + esc(s.name) + '</b>' + (s.role === 'admin' ? '<span class="badge">অ্যাডমিন</span>' : s.blocked ? '<span class="badge r">ব্যান</span>' : '<span class="badge g">চালু</span>') + '</div><div style="margin-top:6px"><a href="tel:' + esc(s.phone) + '" class="yel b">' + esc(s.phone) + '</a> · ' + esc(s.course || '') + '</div><div class="muted sm">' + esc(s.college || '') + (s.district ? ' · ' + esc(distBn(s.district)) : '') + '</div><div class="muted xs">পড়েছে ' + hrs(s.secs) + ' · পরীক্ষা ' + bn(s.att) + ' · শেষ দেখা ' + ago(s.last_seen) + '</div><div class="row" style="margin-top:10px"><button class="btn sm full" data-a="astu" data-id="' + esc(s.id) + '">বিস্তারিত</button>' + (s.role === 'admin' || s.blocked ? '' : '<button class="btn sm pri full" style="white-space:nowrap" data-a="mone" data-id="' + esc(s.id) + '">✉️ মেসেজ</button>') + (s.role === 'admin' ? '' : '<button class="btn sm full ' + (s.blocked ? 'ok' : 'danger') + '" data-a="aban" data-id="' + esc(s.id) + '" data-f="' + (s.blocked ? '0' : '1') + '">' + (s.blocked ? 'আনব্যান' : 'ব্যান') + '</button>') + '</div></div>'; }).join('') || '<div class="card empty">কোনো মেম্বার নেই</div>';
 }
 function paintNow() {
   var b = $('#anow'); if (!b) return; var l = LIVE.list || [];
@@ -1818,12 +1877,15 @@ function paintNow() {
 }
 ACT.msq = function (t) { var q = t.value.toLowerCase(); Array.prototype.forEach.call(document.querySelectorAll('.mrow'), function (r) { r.style.display = (!q || r.dataset.q.indexOf(q) >= 0) ? '' : 'none'; }); };
 ACT.mrange = function (t) { AS.mr = t.dataset.v; render(); };
-ACT.mall = function () { var c = document.querySelectorAll('.mck'), on = !Array.prototype.every.call(c, function (x) { return x.checked; }); Array.prototype.forEach.call(c, function (x) { x.checked = on; }); };
+ACT.mall = function () { var c = Array.prototype.filter.call(document.querySelectorAll('.mck'), function (x) { return x.closest('.mrow').style.display !== 'none'; }), on = !Array.prototype.every.call(c, function (x) { return x.checked; }); Array.prototype.forEach.call(c, function (x) { x.checked = on; }); mCount(); };
 ACT.msend = async function () {
   var ids = Array.prototype.map.call(document.querySelectorAll('.mck:checked'), function (x) { return x.value; }), b = ($('#mb').value || '').trim();
   if (!ids.length || !b) { toast('কাউকে নির্বাচন করুন ও মেসেজ লিখুন'); return; }
-  try { var im = await pickImg('#mimg'); var n = await API.adminSend(ids, b, im); toast(bn(n) + ' জনকে পাঠানো হয়েছে'); } catch (e) { toast(errMsg(e)); }
+  if (MSENDING) return; MSENDING = true;
+  try { var im = await pickImg('#mimg'), n = 0; for (var i = 0; i < ids.length; i += 200) n += (await API.adminSend(ids.slice(i, i + 200), b, im)) || 0; toast(bn(n) + ' জনকে পাঠানো হয়েছে'); } catch (e) { toast(errMsg(e)); }
+  MSENDING = false;
 };
+var MSENDING = false;
 var MSG_BUSY = false;
 function checkMsgs() {
   if (MSG_BUSY) return; MSG_BUSY = true; setTimeout(function () { MSG_BUSY = false; }, 3000);
@@ -1834,7 +1896,7 @@ function checkMsgs() {
     API.ackMessages().catch(function () { });
   }).catch(function () { });
 }
-ACT.atab = function (t) { AS.tab = t.dataset.v; if (AS.tab === 'stu') AS.st = null; render(); };
+ACT.atab = function (t) { AS.tab = t.dataset.v; if (AS.tab === 'stu' || AS.tab === 'msg') AS.st = null; render(); };
 ACT.aq = function (t) { AS.q = t.value; stuRows(); };
 ACT.astu = async function (t) {
   modal('<div class="skel"></div><div class="skel"></div>', 'wide');
@@ -1843,6 +1905,7 @@ ACT.astu = async function (t) {
     modal('<div class="row">' + av(p.name, 'lg', '', p.avatar_url) + '<div><h3>' + esc(p.name) + '</h3><div class="muted sm">' + esc(p.phone) + '</div><div class="muted sm">' + esc(p.college || '') + ' · ' + esc(p.course || '') + (p.district ? ' · ' + esc(distBn(p.district)) : '') + '</div></div></div>' +
       '<div class="sec"><h2>বিষয় অনুযায়ী সময়</h2></div>' + (d.by_subject.length ? d.by_subject.map(function (x) { return '<div style="margin-bottom:10px"><div class="row sp sm"><span>' + esc(x.label) + '</span><b class="yel">' + hrs(x.secs) + '</b></div><div class="bar"><i style="width:' + Math.round(100 * x.secs / mx) + '%"></i></div></div>'; }).join('') : '<div class="muted sm">এখনো কিছু পড়েনি</div>') +
       '<div class="sec"><h2>গত ১৪ দিন</h2></div>' + chartHTML(days, 0) + '<div class="sec"><h2>সাম্প্রতিক পরীক্ষা</h2></div>' + (d.attempts.length ? d.attempts.slice(0, 8).map(function (a) { return '<div class="row sp sm" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>' + esc(a.topic || a.subject_label) + '</span><b class="' + (pct(a.correct, a.total) >= 70 ? 'grn' : 'yel') + '">' + bn(a.correct) + '/' + bn(a.total) + '</b></div>'; }).join('') : '<div class="muted sm">কোনো পরীক্ষা নেই</div>') +
+      (p.role !== 'admin' && !p.blocked ? '<button class="btn pri full" style="margin-top:16px" data-a="mone" data-id="' + esc(p.id) + '">✉️ মেসেজ দিন</button>' : '') +
       (p.role !== 'admin' ? '<button class="btn ghost full" style="margin-top:16px" data-a="adevreset" data-id="' + esc(p.id) + '">ডিভাইস লক রিসেট করো</button>' : '') + '<div class="row" style="margin-top:12px"><button class="btn ghost full" data-a="close">বন্ধ</button>' + (p.role !== 'admin' ? '<button class="btn ' + (p.blocked ? 'ok' : 'danger') + ' full" data-a="ablock" data-id="' + esc(p.id) + '" data-f="' + (p.blocked ? '0' : '1') + '">' + (p.blocked ? 'আবার চালু করো' : 'একাউন্ট বন্ধ করো') + '</button>' : '') + '</div>', 'wide');
   } catch (e) { closeModal(); toast(errMsg(e)); }
 };
