@@ -610,6 +610,19 @@ body{background:radial-gradient(900px 480px at 100% -5%,rgba(124,58,237,.30),tra
 .auth .acard{position:relative;border-color:transparent!important}
 .auth .acard::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:2.5px;pointer-events:none;background:conic-gradient(from var(--ang),rgba(255,210,31,.18) 0 55%,#ffd21f 70%,#fff7c2 75%,#22c55e 88%,rgba(255,210,31,.18) 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:acspin 3.5s linear infinite}
 @keyframes acspin{to{--ang:360deg}}
+
+.rng{justify-content:center!important;gap:10px!important;margin:6px 0 30px!important;overflow:visible!important}
+.rng .chip{background:rgba(56,189,248,.08)!important;border:1.5px solid rgba(56,189,248,.45)!important;color:#7dd3fc!important;box-shadow:none!important;min-width:86px;text-shadow:none!important}
+.rng .chip.on{background:linear-gradient(135deg,#22d3ee,#6366f1)!important;border-color:transparent!important;color:#fff!important;box-shadow:0 8px 22px rgba(99,102,241,.5)!important}
+.pod{margin-top:40px!important;gap:12px!important;align-items:end!important}
+.pod>div{border-radius:22px!important;padding:28px 8px 16px!important}
+.pod .p1{padding-top:36px!important;padding-bottom:24px!important;background:linear-gradient(180deg,rgba(255,210,31,.24),rgba(255,210,31,.04) 70%,var(--panel))!important;border:1.5px solid rgba(255,210,31,.7)!important;box-shadow:0 14px 40px rgba(255,210,31,.22)}
+.pod .p2{background:linear-gradient(180deg,rgba(203,213,225,.16),var(--panel))!important;border-color:rgba(203,213,225,.5)!important;box-shadow:0 10px 26px rgba(148,163,184,.14)}
+.pod .p3{background:linear-gradient(180deg,rgba(205,127,50,.2),var(--panel))!important;border-color:rgba(205,127,50,.55)!important;box-shadow:0 10px 26px rgba(205,127,50,.14)}
+.pod .md{width:34px!important;height:34px!important;top:-17px!important;font-size:17px!important;box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.pod .crown{position:absolute;top:-52px;left:50%;transform:translateX(-50%);font-size:32px;filter:drop-shadow(0 4px 8px rgba(255,210,31,.5))}
+.pod .nm{font-size:15px!important;line-height:1.3!important;margin-top:6px;word-break:break-word}
+.pod .vl{margin-top:10px;padding:5px 12px;border-radius:99px;background:rgba(255,210,31,.13);display:inline-block;font-size:14px!important}
 </style>
 </head>
 <body>
@@ -797,7 +810,7 @@ function mkDemo() {
   A.adminResolve = async function (id) { D.reports.forEach(function (r) { if (r.id === id) r.status = 'done'; }); save(); };
   A.adminNoticeAdd = async function (o) { D.notices.push({ id: 'n' + Date.now(), title: o.title, body: o.body, pinned: o.pinned, image_url: o.image_url, created_at: new Date().toISOString() }); save(); };
   A.adminNoticeDel = async function (id) { D.notices = D.notices.filter(function (n) { return n.id !== id; }); save(); };
-  A.adminTop = async function () { return []; }; A.adminSend = async function () { return 0; }; A.myMessages = async function () { return []; }; A.ackMessages = async function () { }; A.sub = function () { }; A.upload = async function (blob) { return await new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.readAsDataURL(blob); }); };
+  A.adminTop = async function () { return []; }; A.adminSend = async function () { return 0; }; A.myMessages = async function () { return []; }; A.ackMessages = async function () { }; A.sub = function () { }; A.adminLive = async function () { return []; }; A.upload = async function (blob) { return await new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.readAsDataURL(blob); }); };
   A.liveGet = async function () { return D.live || null; };
   A.liveSet = async function (o) { D.live = o; save(); };
   A.liveClear = async function () { D.live = null; save(); };
@@ -897,6 +910,7 @@ function mkSB() {
   A.myMessages = async function () { return ck(await sb.rpc('my_messages')); };
   A.ackMessages = async function () { ck(await sb.rpc('ack_messages')); };
   A.upload = async function (blob) { var path = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg'; var r = await sb.storage.from('notice-images').upload(path, blob, { contentType: 'image/jpeg' }); if (r.error) throw r.error; return sb.storage.from('notice-images').getPublicUrl(path).data.publicUrl; };
+  A.adminLive = async function () { return ck(await sb.rpc('admin_live_readers')); };
   A.sub = function (cb) { try { sb.channel('nn-rt').on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, function () { cb('notice'); }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, function () { cb('msg'); }).subscribe(); } catch (e) {} };
   A.liveGet = async function () { var r = ck(await sb.from('notices').select('body').eq('title', '__live__').order('created_at', { ascending: false }).limit(1)); try { return r && r[0] ? JSON.parse(r[0].body) : null; } catch (e) { return null; } };
   A.liveSet = async function (o) { ck(await sb.from('notices').delete().eq('title', '__live__')); ck(await sb.from('notices').insert({ title: '__live__', body: JSON.stringify(o), pinned: false })); };
@@ -1334,7 +1348,7 @@ var BS = { tab: 'time', range: 'week', subj: '' };
 var RNG = [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস']];
 VIEWS.board = async function (tk) {
   setMain('<div class="pg-h"><h1>লিডারবোর্ড</h1></div><div class="seg"><button class="' + (BS.tab === 'time' ? 'on' : '') + '" data-a="btab" data-v="time">' + ic('clock') + ' পড়ার সময়</button><button class="' + (BS.tab === 'marks' ? 'on' : '') + '" data-a="btab" data-v="marks">' + ic('check') + ' মার্কস</button></div>' +
-    '<div class="chips">' + RNG.map(function (r) { return '<button class="chip ' + (BS.range === r[0] ? 'on' : '') + '" data-a="brange" data-v="' + r[0] + '">' + r[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="chips rng">' + RNG.map(function (r) { return '<button class="chip ' + (BS.range === r[0] ? 'on' : '') + '" data-a="brange" data-v="' + r[0] + '">' + r[1] + '</button>'; }).join('') + '</div>' +
     '<div id="bbody">' + skel(5) + '</div>');
   var rows, recent = [];
   try { rows = BS.tab === 'time' ? await API.leaderboard(BS.range, BS.subj) : await API.marksBoard(BS.range); if (BS.tab === 'marks') recent = await API.recentResults().catch(function () { return []; }); } catch (e) { rows = null; }
@@ -1343,9 +1357,8 @@ VIEWS.board = async function (tk) {
   if (!rows.length) { $('#bbody').innerHTML = '<div class="card empty">এই সময়ে এখনো কেউ নেই। তুমিই প্রথম হও! 🏆</div>'; return; }
   var val = function (r) { return BS.tab === 'time' ? dur(r.seconds) : bn(r.correct) + ' ✓'; };
   var sub = function (r) { return BS.tab === 'time' ? (r.top ? 'বেশি পড়েছে: ' + esc(r.top) : '') : bn(r.pct) + '% · ' + bn(r.attempts) + 'টি পরীক্ষা'; };
-  var top3 = rows.slice(0, 3), pod = function (r, c, n) { return r ? '<div class="' + c + '"><span class="md">' + bn(n) + '</span>' + av(r.name, '', '', ph(r)) + '<div class="nm">' + esc(r.name) + '</div><div class="cl">' + esc(r.college || '') + '</div><div class="vl">' + val(r) + '</div></div>' : '<div style="visibility:hidden"></div>'; };
+  var top3 = rows.slice(0, 3), pod = function (r, c, n) { return r ? '<div class="' + c + '"><span class="md">' + bn(n) + '</span>' + (n === 1 ? '<div class="crown">👑</div>' : '') + av(r.name, n === 1 ? 'lg' : '', '', ph(r)) + '<div class="nm">' + esc(r.name) + '</div><div class="vl">' + val(r) + '</div></div>' : '<div style="visibility:hidden"></div>'; };
   var h = '<div class="pod">' + pod(top3[1], 'p2', 2) + pod(top3[0], 'p1', 1) + pod(top3[2], 'p3', 3) + '</div>';
-  h += rows.slice(3).map(function (r) { return '<div class="lb ' + (r.me ? 'me' : '') + '"><div class="rk">' + bn(r.rank) + '</div>' + av(r.name, 'sm', '', ph(r)) + '<div class="grow"><div class="nm">' + esc(r.name) + (r.me ? ' <span class="badge">তুমি</span>' : '') + '</div><div class="cl">' + esc(r.college || '') + '</div></div><div class="vl">' + val(r) + '</div></div>'; }).join('');
   if (BS.tab === 'marks' && recent.length) h += '<div class="sec"><h2>সাম্প্রতিক ফলাফল</h2></div>' + recent.map(function (r) { return '<div class="lb">' + av(r.name, 'sm') + '<div class="grow"><div class="nm">' + esc(r.name) + '</div><div class="cl">' + esc(r.subject) + (r.topic ? ' · ' + esc(r.topic) : '') + ' · ' + ago(r.at) + '</div></div><div class="vl ' + (pct(r.correct, r.total) >= 70 ? 'grn' : 'yel') + '">' + bn(r.correct) + '/' + bn(r.total) + '</div></div>'; }).join('');
   $('#bbody').innerHTML = h;
 };
@@ -1657,8 +1670,12 @@ function announce() {
   if (n) {
     seenAdd('nn_pin_seen', n.id); say(n.pinned ? 'আজকের পিন মেসেজ দেখেছো?' : 'নতুন নোটিশ এসেছে');
     modal(noticeHTML(n.title, n.body, n.image_url, n.pinned ? '📌 আজকের পিন মেসেজ' : '📢 নতুন নোটিশ') + '<button class="btn pri full" data-a="nclose" style="margin-top:18px">বুঝেছি</button>');
+  } else if (!myPhoto() && localStorage.getItem('nn_av_day') !== new Date().toDateString()) {
+    try { localStorage.setItem('nn_av_day', new Date().toDateString()); } catch (e) {}
+    modal('<div style="text-align:center"><div style="font-size:46px">📸</div><h3 style="font-size:21px;color:#ffd21f;margin:8px 0">প্রোফাইল পিক যুক্ত করো</h3><p style="margin:6px 0 18px;font-size:15px;line-height:1.7">ছবি দিলে লিডারবোর্ডে সবাই তোমাকে চিনতে পারবে।</p><button class="btn pri full" data-a="avgo">ছবি যুক্ত করো</button><button class="btn full" style="margin-top:10px" data-a="close">পরে</button></div>');
   }
 }
+ACT.avgo = function () { closeModal(); go('me'); };
 ACT.nclose = function () { closeModal(); setTimeout(announce, 400); };
 ACT.pinshow = function (t) { var n = PIN[+t.dataset.i]; if (n) modal(noticeHTML(n.title, n.body, n.image_url, '📌 পিন মেসেজ') + '<button class="btn pri full" data-a="close" style="margin-top:18px">বুঝেছি</button>'); };
 var NOTS = [];
@@ -1706,12 +1723,13 @@ VIEWS.admin = async function (tk) {
     } else if (AS.tab === 'msg') {
       var mr = AS.mr || 'week', tp;
       if (mr === 'all') { if (!AS.st) AS.st = await API.adminStudents(); tp = AS.st.filter(function (x) { return x.role !== 'admin' && !x.blocked; }).sort(function (x, y) { return y.secs - x.secs; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, seconds: x.secs }; }); }
+      else if (mr === 'live') tp = await API.adminLive();
       else tp = await API.adminTop(mr, 20);
       if (tk !== RT) return;
-      h = '<div class="chips" style="margin-bottom:10px">' + [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস'], ['all', 'সব ছাত্র']].map(function (x) { return '<button class="chip ' + (mr === x[0] ? 'on' : '') + '" data-a="mrange" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      h = '<div class="chips" style="margin-bottom:10px">' + [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস'], ['live', 'এখন পড়ছে'], ['all', 'সব ছাত্র']].map(function (x) { return '<button class="chip ' + (mr === x[0] ? 'on' : '') + '" data-a="mrange" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
         '<div class="card edge"><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="mb" maxlength="400">{name}, দারুণ পড়ছো! এভাবেই চালিয়ে যাও।</textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="mimg" accept="image/*"></div><button class="btn pri full" data-a="msend">' + ic('mega') + 'নির্বাচিতদের পাঠাও</button></div>' +
         '<input class="inp" placeholder="নাম / নম্বর খুঁজুন…" data-in="msq" style="width:100%;margin:10px 0"><button class="btn ghost full" style="margin-bottom:10px" data-a="mall">সব নির্বাচন / বাতিল</button>' +
-        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp mrow" data-q="' + esc((s.name + ' ' + s.phone).toLowerCase()) + '" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + (mr !== 'all' && i < 10 ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><b class="yel">' + hrs(s.seconds) + '</b></label>'; }).join('') : '<div class="empty">কোনো তথ্য নেই</div>');
+        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp mrow" data-q="' + esc((s.name + ' ' + s.phone).toLowerCase()) + '" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + ((mr === 'live' || (mr !== 'all' && i < 10)) ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><b class="yel">' + hrs(s.seconds) + '</b></label>'; }).join('') : '<div class="empty">কোনো তথ্য নেই</div>');
     } else {
       var nt = await API.notices(); if (tk !== RT) return;
       h = liveForm(await API.liveGet().catch(function () { return null; })) + '<div class="card edge"><div class="f"><label>শিরোনাম</label><input id="nt" maxlength="80"></div><div class="f"><label>বার্তা</label><textarea id="nb" maxlength="400"></textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="nimg" accept="image/*"></div><label class="chk"><input type="checkbox" id="np" checked><span>উপরে পিন করো</span></label><button class="btn pri full" data-a="nadd">' + ic('mega') + 'নোটিশ দাও</button></div>' +
