@@ -1098,7 +1098,7 @@ VIEWS.home = async function (tk) {
   MY.sess = r[0]; MY.mist = r[2]; var m = dayMap(r[0]), today = m[dkey(new Date())] || 0, goal = ME.goal_min * 60, fr = Math.min(1, today / goal), C = 314.16;
   var days = lastDays(m, 7), week = days.reduce(function (a, x) { return a + x.s; }, 0), st = calcStreak(m), mc = Object.keys(r[2]).length;
   var nt = r[1].filter(function (n) { return !n.pinned; }).slice(0, 2).map(function (n) { return noticeBox(n); }).join('');
-  setMain('<div class="hello">' + av(ME.name, 'lg', '', myPhoto()) + '<div><h1>স্বাগতম, ' + esc(firstName(ME.name)) + '</h1><p>' + esc(ME.college || '') + '</p></div></div>' + nt + salBanner() + mainTiles() + '<div id="hl1"></div>' + salStrip() +
+  setMain('' + nt + salBanner() + mainTiles() + '<div id="hl1"></div>' + salStrip() +
     (SS ? '<div class="cta" data-a="go" data-n="room"><div class="ic">' + ic('clock') + '</div><div><h3>চলমান সেশন: <span data-clock class="yel">' + clock(secs()) + '</span></h3></div></div>' : '') +
     '<div class="card"><div class="goal"><div class="gring"><svg width="118" height="118" viewBox="0 0 118 118"><circle cx="59" cy="59" r="50" fill="none" stroke="#221e14" stroke-width="11"/><circle cx="59" cy="59" r="50" fill="none" stroke="url(#gg)" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - fr)).toFixed(1) + '"/></svg><div class="t"><div><b>' + bn(Math.round(fr * 100)) + '%</b><br><span>আজকের লক্ষ্য</span></div></div></div>' +
     '<div class="grow"><div class="row sp"><span class="muted sm">আজ পড়েছ</span><b>' + dur(today) + '</b></div><div class="row sp" style="margin-top:6px"><span class="muted sm">লক্ষ্য</span><b>' + dur(goal) + '</b></div><div class="row sp" style="margin-top:6px"><span class="muted sm">এই সপ্তাহ</span><b>' + dur(week) + '</b></div></div></div>' +
@@ -1431,8 +1431,7 @@ function mainTiles() {
   if (isMuslim()) T.push(['salat', 'নামায', '🕌', '#5eead4', '#0d9488']);
   T.push(['board', 'লিডারবোর্ড', '🏆', '#f9a8d4', '#be185d']);
   T.push(['report', 'প্রোগ্রেস', '📈', '#bef264', '#65a30d']);
-  if (ME.role === 'admin') T.push(['admin', 'অ্যাডমিন', '🛡️', '#a5b4fc', '#4338ca']);
-  return '<div class="mt-grid hm9">' + T.map(function (x) { return '<button class="mt" style="--a:' + x[3] + ';--b:' + x[4] + '" data-a="go" data-n="' + x[0] + '"><span class="mt-ic">' + x[2] + '</span><b>' + x[1] + '</b></button>'; }).join('') + '</div>';
+  return '<div class="mt-grid hm9">' + T.map(function (x) { return '<button class="mt" style="--a:' + x[3] + ';--b:' + x[4] + '" data-a="go" data-n="' + x[0] + '"><span class="mt-ic">' + x[2] + '</span><b>' + x[1] + '</b></button>'; }).join('') + '</div>' + (ME.role === 'admin' ? '<button class="btn ghost full" style="margin-top:12px" data-a="go" data-n="admin">' + ic('shield') + ' অ্যাডমিন প্যানেল</button>' : '');
 }
 function salNoteState() {
   var perm = window.Notification ? Notification.permission : 'inapp', off = false;
