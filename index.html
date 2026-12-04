@@ -627,6 +627,13 @@ body{background:radial-gradient(900px 480px at 100% -5%,rgba(124,58,237,.30),tra
 .pod .crown{position:absolute;top:-52px;left:50%;transform:translateX(-50%);font-size:32px;filter:drop-shadow(0 4px 8px rgba(255,210,31,.5))}
 .pod .nm{font-size:15px!important;line-height:1.3!important;margin-top:6px;word-break:break-word}
 .pod .vl{margin-top:10px;padding:5px 12px;border-radius:99px;background:rgba(255,210,31,.13);display:inline-block;font-size:14px!important}
+/* podium: 1st is taller, 2nd & 3rd are always exactly the same size */
+.pod{align-items:stretch!important}
+.pod .p1{align-self:stretch!important;margin-top:0!important}
+.pod .p2,.pod .p3{align-self:stretch!important;margin-top:36px!important;display:flex!important;flex-direction:column;align-items:center}
+.pod .p2 .nm,.pod .p3 .nm{width:100%}
+.pod .p2 .vl,.pod .p3 .vl{margin-top:auto!important}
+.pod .p2 .nm,.pod .p3 .nm{margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -878,7 +885,7 @@ function mkSB() {
     return A.me();
   };
   A.signIn = async function (p, pw) { var r = await sb.auth.signInWithPassword({ email: em(p), password: pw }); if (r.error) throw r.error; return A.me(); };
-  A.signOut = async function () { await sb.auth.signOut(); };
+  A.signOut = async function () { try { if (PR.ch) sb.removeChannel(PR.ch); } catch (e) {} PR.ch = null; PR.ready = false; PR.sig = null; await sb.auth.signOut(); };
   A.updateProfile = async function (o) { ck(await sb.from('profiles').update(o).eq('id', ME.id)); return A.me(); };
   A.startSession = async function (o) { return ck(await sb.rpc('start_session', { p_mode: o.mode, p_key: o.subject, p_label: o.label, p_topic: o.topic || null })); };
   A.beat = async function (id, st) { return ck(await sb.rpc('beat', { p_id: id, p_status: st })); };
@@ -930,6 +937,58 @@ function mkSB() {
   A.matchReport = async function (c, r, w, f) { ck(await sb.rpc('match_report', { p_code: c, p_correct: r, p_wrong: w, p_done: f })); };
   A.battleSubmit = async function (c, sc, t) { ck(await sb.rpc('battle_submit', { p_code: c, p_score: sc, p_secs: t })); };
   A.battleBoard = async function (c) { return ck(await sb.rpc('battle_board', { p_code: c })); };
+  /* ---- real-time presence: counts only people who are actually reading right now ---- */
+  var PR = { ch: null, ready: false, bad: false, t: 0, sig: null, at: 0 }, DEVMEM = '';
+  function devId() {
+    var d = ''; try { d = localStorage.getItem('nn_dev') || ''; } catch (e) {}
+    if (!d || d.length < 8) { d = DEVMEM; }
+    if (!d || d.length < 8) { d = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 8); }
+    DEVMEM = d; try { localStorage.setItem('nn_dev', d); } catch (e) {}
+    return d;
+  }
+  var liveSrv = A.live;
+  A.presInit = function () {
+    if (PR.ch || !ME) return;
+    try {
+      PR.ch = sb.channel('nn-presence', { config: { presence: { key: String(ME.id) } } });
+      PR.ch.on('presence', { event: 'sync' }, function () { clearTimeout(PR.t); PR.t = setTimeout(function () { try { refreshLive(); } catch (e) {} }, 800); });
+      PR.ch.subscribe(function (st) {
+        if (st === 'SUBSCRIBED') { PR.ready = true; PR.bad = false; A.presTrack(true); try { refreshLive(); } catch (e) {} }
+        else if (st === 'CLOSED' || st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { PR.ready = false; PR.bad = st !== 'CLOSED'; }
+      });
+    } catch (e) { PR.ch = null; PR.bad = true; }
+  };
+  A.presTrack = function (force) {
+    if (!PR.ch || !PR.ready || !ME || ME.role === 'admin') return;
+    var on = SS, sig = on ? (SS.status + '|' + SS.label + '|' + (SS.topic || '')) : '';
+    if (!force && sig === PR.sig && Date.now() - PR.at < 20000) return;
+    PR.sig = sig; PR.at = Date.now();
+    try {
+      if (on) PR.ch.track({ uid: ME.id, name: ME.name, college: ME.college || '', subject: SS.label || '', topic: SS.topic || '', status: SS.status === 'break' ? 'break' : 'live', mode: SS.mode, seconds: secs(), av: /^https?:/.test(ME.avatar_url || '') ? ME.avatar_url : '' });
+      else PR.ch.untrack();
+    } catch (e) {}
+  };
+  A.live = async function () {
+    var list = [];
+    if (PR.ch && PR.ready) {
+      var st = PR.ch.presenceState();
+      Object.keys(st).forEach(function (k) { var a = st[k], p = a && a[a.length - 1]; if (p && p.name) list.push({ name: p.name, college: p.college, subject: p.subject, topic: p.topic, seconds: p.seconds || 0, status: p.status, mode: p.mode, me: !!ME && p.uid === ME.id, avatar_url: p.av || '' }); });
+      list.sort(function (a, b) { return (a.status === 'live' ? 0 : 1) - (b.status === 'live' ? 0 : 1) || b.seconds - a.seconds; });
+    } else if (PR.bad) { var r = await liveSrv(); list = (r && r.list) || []; }
+    return { reading: list.filter(function (x) { return x.status === 'live'; }).length, brk: list.filter(function (x) { return x.status === 'break'; }).length, list: list };
+  };
+  /* ---- one number = one device ---- */
+  A.claimDevice = async function (phone) {
+    var r = await sb.rpc('claim_device', { p_device: devId() });
+    if (r.error) {
+      var m = (r.error.message || '') + ' ' + (r.error.code || '');
+      if (/PGRST202|42883|could not find|does not exist/i.test(m)) { if (phone === ADMIN_PHONE) throw new Error('অ্যাডমিন ডিভাইস লক এখনো সেটআপ হয়নি (device_lock.sql চালাও)'); return true; }
+      throw new Error(r.error.message || 'ত্রুটি');
+    }
+    return r.data === true;
+  };
+  A.releaseDevice = async function () { try { await sb.rpc('release_device', { p_device: devId() }); } catch (e) {} };
+  A.adminReleaseDevice = async function (id) { ck(await sb.rpc('admin_release_device', { p_uid: id })); };
   return A;
 }
 var API = null;
@@ -952,7 +1011,7 @@ async function sessBeat() {
 async function sessRestore() {
   try { var d = JSON.parse(localStorage.getItem('nn_sess') || 'null'); if (!d) return; var r = await API.beat(d.id, 'live'); if (r >= 0) { SS = { id: d.id, mode: d.mode, subject: d.subject, label: d.label, topic: d.topic, base: r, t0: Date.now(), status: 'live', manual: false, promptAt: d.promptAt || Date.now() + 90 * 60000 }; } else persist(); } catch (e) {}
 }
-async function refreshLive() { if (!ME) return; try { LIVE = await API.live(); } catch (e) {} paintPill(); if ($('#anow')) paintNow(); if (V.n === 'room' && $('#livebox')) paintLiveBox(); if (V.n === 'home') paintHomeLive(); }
+async function refreshLive() { if (!ME) return; try { if (API.presTrack) API.presTrack(); } catch (e) {} try { LIVE = await API.live(); } catch (e) {} paintPill(); if ($('#anow')) paintNow(); if (V.n === 'room' && $('#livebox')) paintLiveBox(); if (V.n === 'home') paintHomeLive(); }
 function paintPill() { var p = $('#pill'); if (!p) return; p.innerHTML = '<i class="dot"></i>' + bn(LIVE.reading) + ' জন পড়ছে'; }
 function tick() {
   tickN++;
@@ -971,6 +1030,7 @@ function tick() {
     }
   }
   if (tickN % 25 === 0 && !document.hidden) refreshLive();
+  if (tickN % 60 === 0 && !document.hidden) devCheck();
 }
 setInterval(tick, 1000);
 document.addEventListener('visibilitychange', function () { if (SS) sessBeat(); });
@@ -1074,7 +1134,9 @@ function bindAuth() {
   $('#rel').addEventListener('change', function () { $('#relhint').innerHTML = relHint($('#rel').value); });
   ['name', 'pw', 'pw2', 'col', 'crs', 'dist'].forEach(function (id) { $('#' + id).addEventListener('input', function () { ffix(id); ffix('g'); }); });
   function tmo(p) { return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error('সার্ভার সাড়া দিচ্ছে না, ইন্টারনেট পরীক্ষা করে আবার চেষ্টা করো')); }, 15000); })]); }
-  async function enter(u) { if (!u) throw new Error('একাউন্ট পাওয়া যায়নি'); if (u.blocked) { await API.signOut(); throw new Error('blocked'); } ME = u; await afterLogin(); if (u.role === 'admin') AS.tab = 'stu'; go(u.role === 'admin' ? 'admin' : 'home'); }
+  async function enter(u) { if (!u) throw new Error('একাউন্ট পাওয়া যায়নি'); if (u.blocked) { await API.signOut(); throw new Error('blocked'); }
+    if (API.claimDevice) { var dok; try { dok = await API.claimDevice(u.phone); } catch (e) { try { await API.signOut(); } catch (e2) {} throw e; } if (!dok) { try { await API.signOut(); } catch (e) {} throw new Error('এই নাম্বারে অন্য ডিভাইসে লগিন আছে'); } }
+    ME = u; await afterLogin(); if (u.role === 'admin') AS.tab = 'stu'; go(u.role === 'admin' ? 'admin' : 'home'); }
   var submitAuth = async function (e) {
     if (e && e.preventDefault) e.preventDefault(); clrErr(); var bad = false, num = $('#num').value, pw = $('#pw').value, b = $('#sbtn');
     function need(c, id, t) { if (c) { ferr(id, t); bad = true; } }
@@ -1388,7 +1450,7 @@ VIEWS.me = async function (tk) {
 };
 ACT.goal = async function (t) { try { ME = await API.updateProfile({ goal_min: +t.dataset.g }); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.saveprof = async function () { var n = ($('#enm').value || '').trim(), c = ($('#ecol').value || '').trim(); if (n.length < 3 || c.length < 3) { toast('নাম ও কলেজ সঠিকভাবে লেখো'); return; } var rv = $('#erel').value; try { localStorage.setItem(relKey(), rv); } catch (e) {} try { ME = await API.updateProfile({ name: n, college: c, course: $('#ecrs').value, district: $('#edist').value || null }); try { ME = await API.updateProfile({ religion: rv }); } catch (e) {} toast('সংরক্ষিত হয়েছে'); render(); } catch (e) { toast(errMsg(e)); } };
-ACT.logout = async function () { await sessEnd(); await API.signOut(); ME = null; V = { n: 'home', a: null }; try { location.hash = ''; } catch (e) {} render(); };
+ACT.logout = async function () { await sessEnd(); try { if (API.releaseDevice) await API.releaseDevice(); } catch (e) {} await API.signOut(); ME = null; V = { n: 'home', a: null }; try { location.hash = ''; } catch (e) {} render(); };
 
 
 /* ---------- profile photo ---------- */
@@ -1713,7 +1775,7 @@ VIEWS.admin = async function (tk) {
     if (AS.tab === 'dash') {
       var s = await API.adminStats(); if (tk !== RT) return; await refreshLive();
       var days = (s.days || []).map(function (x) { return { d: new Date(x.d + 'T00:00:00'), s: x.s }; });
-      h = '<div class="grid2"><div class="stat"><b>' + bn(s.students) + '</b><span>মোট শিক্ষার্থী</span></div><div class="stat"><b class="grn">' + bn(s.live) + '</b><span>এখন পড়ছে</span></div><div class="stat"><b>' + hrs(s.today_secs) + '</b><span>আজ মোট সময়</span></div><div class="stat"><b>' + hrs(s.week_secs) + '</b><span>এই সপ্তাহ</span></div><div class="stat"><b>' + bn(s.new_today) + '</b><span>আজ নতুন</span></div><div class="stat"><b>' + bn(s.attempts_today) + '</b><span>আজকের পরীক্ষা</span></div></div>' +
+      h = '<div class="grid2"><div class="stat"><b>' + bn(s.students) + '</b><span>মোট শিক্ষার্থী</span></div><div class="stat"><b class="grn">' + bn(LIVE.reading) + '</b><span>এখন পড়ছে</span></div><div class="stat"><b>' + hrs(s.today_secs) + '</b><span>আজ মোট সময়</span></div><div class="stat"><b>' + hrs(s.week_secs) + '</b><span>এই সপ্তাহ</span></div><div class="stat"><b>' + bn(s.new_today) + '</b><span>আজ নতুন</span></div><div class="stat"><b>' + bn(s.attempts_today) + '</b><span>আজকের পরীক্ষা</span></div></div>' +
         (s.open_reports ? '<div class="notice" style="margin-top:12px;cursor:pointer" data-a="atab" data-v="rep">' + ic('flag') + '<div><b>' + bn(s.open_reports) + 'টি ভুল রিপোর্ট অপেক্ষায়</b></div></div>' : '') +
         '<div class="sec"><h2>গত ১৪ দিন (মোট পড়ার সময়)</h2></div><div class="card">' + chartHTML(days, 0) + '</div><div class="sec"><h2>এখন যারা পড়ছে</h2></div><div class="card" id="livebox"></div>';
     } else if (AS.tab === 'stu') {
@@ -1781,9 +1843,10 @@ ACT.astu = async function (t) {
     modal('<div class="row">' + av(p.name, 'lg', '', p.avatar_url) + '<div><h3>' + esc(p.name) + '</h3><div class="muted sm">' + esc(p.phone) + '</div><div class="muted sm">' + esc(p.college || '') + ' · ' + esc(p.course || '') + (p.district ? ' · ' + esc(distBn(p.district)) : '') + '</div></div></div>' +
       '<div class="sec"><h2>বিষয় অনুযায়ী সময়</h2></div>' + (d.by_subject.length ? d.by_subject.map(function (x) { return '<div style="margin-bottom:10px"><div class="row sp sm"><span>' + esc(x.label) + '</span><b class="yel">' + hrs(x.secs) + '</b></div><div class="bar"><i style="width:' + Math.round(100 * x.secs / mx) + '%"></i></div></div>'; }).join('') : '<div class="muted sm">এখনো কিছু পড়েনি</div>') +
       '<div class="sec"><h2>গত ১৪ দিন</h2></div>' + chartHTML(days, 0) + '<div class="sec"><h2>সাম্প্রতিক পরীক্ষা</h2></div>' + (d.attempts.length ? d.attempts.slice(0, 8).map(function (a) { return '<div class="row sp sm" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>' + esc(a.topic || a.subject_label) + '</span><b class="' + (pct(a.correct, a.total) >= 70 ? 'grn' : 'yel') + '">' + bn(a.correct) + '/' + bn(a.total) + '</b></div>'; }).join('') : '<div class="muted sm">কোনো পরীক্ষা নেই</div>') +
-      '<div class="row" style="margin-top:18px"><button class="btn ghost full" data-a="close">বন্ধ</button>' + (p.role !== 'admin' ? '<button class="btn ' + (p.blocked ? 'ok' : 'danger') + ' full" data-a="ablock" data-id="' + esc(p.id) + '" data-f="' + (p.blocked ? '0' : '1') + '">' + (p.blocked ? 'আবার চালু করো' : 'একাউন্ট বন্ধ করো') + '</button>' : '') + '</div>', 'wide');
+      (p.role !== 'admin' ? '<button class="btn ghost full" style="margin-top:16px" data-a="adevreset" data-id="' + esc(p.id) + '">ডিভাইস লক রিসেট করো</button>' : '') + '<div class="row" style="margin-top:12px"><button class="btn ghost full" data-a="close">বন্ধ</button>' + (p.role !== 'admin' ? '<button class="btn ' + (p.blocked ? 'ok' : 'danger') + ' full" data-a="ablock" data-id="' + esc(p.id) + '" data-f="' + (p.blocked ? '0' : '1') + '">' + (p.blocked ? 'আবার চালু করো' : 'একাউন্ট বন্ধ করো') + '</button>' : '') + '</div>', 'wide');
   } catch (e) { closeModal(); toast(errMsg(e)); }
 };
+ACT.adevreset = async function (t) { try { await API.adminReleaseDevice(t.dataset.id); toast('ডিভাইস লক রিসেট হয়েছে'); } catch (e) { toast(errMsg(e)); } };
 ACT.ablock = async function (t) { try { await API.adminBlock(t.dataset.id, t.dataset.f === '1'); AS.st = null; closeModal(); toast('হয়ে গেছে'); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.rdone = async function (t) { try { await API.adminResolve(t.dataset.id); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.nadd = async function () { var ti = ($('#nt').value || '').trim(); if (!ti) { toast('শিরোনাম লেখো'); return; } try { PIN_T = 0; var im = await pickImg('#nimg'); await API.adminNoticeAdd({ title: ti, body: ($('#nb').value || '').trim(), pinned: $('#np').checked, image_url: im || null }); toast('নোটিশ দেওয়া হয়েছে'); render(); } catch (e) { toast(errMsg(e)); } };
@@ -1799,15 +1862,24 @@ ACT.csv = function () {
 /* ================= boot ================= */
 var RT_ON = false;
 function startRT() { if (RT_ON) return; RT_ON = true; try { API.sub(function (k) { if (k === 'notice') { paintLive(true); paintPin(true); } else checkMsgs(); }); } catch (e) {} }
-async function afterLogin() { await sessRestore(); refreshLive(); startRT(); }
+async function devCheck() {
+  if (!ME || !API.claimDevice) return; var ok = true;
+  try { ok = await API.claimDevice(ME.phone); } catch (e) {}
+  if (ok) return;
+  try { await sessEnd(); } catch (e) {} try { await API.signOut(); } catch (e) {}
+  ME = null; V = { n: 'home', a: null }; try { location.hash = ''; } catch (e) {} render(); toast('এই নাম্বারে অন্য ডিভাইসে লগিন আছে');
+}
+async function afterLogin() { await sessRestore(); if (API.presInit) API.presInit(); refreshLive(); startRT(); }
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   if (DEMO) API = mkDemo();
   else { try { await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'); API = mkSB(); } catch (e) { $('#app').innerHTML = '<div class="empty" style="padding-top:30vh">ইন্টারনেট সংযোগ নেই, পরে আবার চেষ্টা করো</div>'; return; } }
   try { ME = await API.init(); } catch (e) { ME = null; }
   if (ME && ME.blocked) { try { await API.signOut(); } catch (e) {} ME = null; }
+  if (ME && API.claimDevice) { var dok = true; try { dok = await API.claimDevice(ME.phone); } catch (e) {} if (!dok) { try { await API.signOut(); } catch (e) {} ME = null; window.NN_DEVMSG = 1; } }
   if (ME) { try { var p = location.hash.slice(1).split('/'), n = p[0]; if (VIEWS[n] && n !== 'study') V = { n: n, a: p.length > 1 ? JSON.parse(decodeURIComponent(p.slice(1).join('/'))) : null }; } catch (e) {} await afterLogin(); }
   render();
+  if (!ME && window.NN_DEVMSG) { window.NN_DEVMSG = 0; toast('এই নাম্বারে অন্য ডিভাইসে লগিন আছে'); }
 }
 /* ================= Nursing Network – special features ================= */
 function lsGet(k, def) { try { var v = JSON.parse(localStorage.getItem(k)); return v == null ? def : v; } catch (e) { return def; } }
