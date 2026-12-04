@@ -795,9 +795,9 @@ function mkDemo() {
   A.adminBlock = async function () { };
   A.adminReports = async function () { return D.reports.slice().reverse(); };
   A.adminResolve = async function (id) { D.reports.forEach(function (r) { if (r.id === id) r.status = 'done'; }); save(); };
-  A.adminNoticeAdd = async function (o) { D.notices.push({ id: 'n' + Date.now(), title: o.title, body: o.body, pinned: o.pinned, created_at: new Date().toISOString() }); save(); };
+  A.adminNoticeAdd = async function (o) { D.notices.push({ id: 'n' + Date.now(), title: o.title, body: o.body, pinned: o.pinned, image_url: o.image_url, created_at: new Date().toISOString() }); save(); };
   A.adminNoticeDel = async function (id) { D.notices = D.notices.filter(function (n) { return n.id !== id; }); save(); };
-  A.adminTop = async function () { return []; }; A.adminSend = async function () { return 0; }; A.myMessages = async function () { return []; }; A.ackMessages = async function () { };
+  A.adminTop = async function () { return []; }; A.adminSend = async function () { return 0; }; A.myMessages = async function () { return []; }; A.ackMessages = async function () { }; A.sub = function () { }; A.upload = async function (blob) { return await new Promise(function (res) { var f = new FileReader(); f.onload = function () { res(f.result); }; f.readAsDataURL(blob); }); };
   A.liveGet = async function () { return D.live || null; };
   A.liveSet = async function (o) { D.live = o; save(); };
   A.liveClear = async function () { D.live = null; save(); };
@@ -893,9 +893,11 @@ function mkSB() {
   A.adminNoticeAdd = async function (o) { ck(await sb.from('notices').insert(o)); };
   A.adminNoticeDel = async function (id) { ck(await sb.from('notices').delete().eq('id', id)); };
   A.adminTop = async function (r, n) { return ck(await sb.rpc('admin_top_readers', { p_range: r, p_n: n })); };
-  A.adminSend = async function (ids, b) { return ck(await sb.rpc('admin_send_message', { p_uids: ids, p_body: b })); };
+  A.adminSend = async function (ids, b, im) { return ck(await sb.rpc('admin_send_message', { p_uids: ids, p_body: b, p_image: im || null })); };
   A.myMessages = async function () { return ck(await sb.rpc('my_messages')); };
   A.ackMessages = async function () { ck(await sb.rpc('ack_messages')); };
+  A.upload = async function (blob) { var path = Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.jpg'; var r = await sb.storage.from('notice-images').upload(path, blob, { contentType: 'image/jpeg' }); if (r.error) throw r.error; return sb.storage.from('notice-images').getPublicUrl(path).data.publicUrl; };
+  A.sub = function (cb) { try { sb.channel('nn-rt').on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, function () { cb('notice'); }).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, function () { cb('msg'); }).subscribe(); } catch (e) {} };
   A.liveGet = async function () { var r = ck(await sb.from('notices').select('body').eq('title', '__live__').order('created_at', { ascending: false }).limit(1)); try { return r && r[0] ? JSON.parse(r[0].body) : null; } catch (e) { return null; } };
   A.liveSet = async function (o) { ck(await sb.from('notices').delete().eq('title', '__live__')); ck(await sb.from('notices').insert({ title: '__live__', body: JSON.stringify(o), pinned: false })); };
   A.liveClear = async function () { ck(await sb.from('notices').delete().eq('title', '__live__')); };
@@ -932,7 +934,7 @@ async function sessBeat() {
 async function sessRestore() {
   try { var d = JSON.parse(localStorage.getItem('nn_sess') || 'null'); if (!d) return; var r = await API.beat(d.id, 'live'); if (r >= 0) { SS = { id: d.id, mode: d.mode, subject: d.subject, label: d.label, topic: d.topic, base: r, t0: Date.now(), status: 'live', manual: false, promptAt: d.promptAt || Date.now() + 90 * 60000 }; } else persist(); } catch (e) {}
 }
-async function refreshLive() { if (!ME) return; try { LIVE = await API.live(); } catch (e) {} paintPill(); if (V.n === 'room' && $('#livebox')) paintLiveBox(); if (V.n === 'home') paintHomeLive(); }
+async function refreshLive() { if (!ME) return; try { LIVE = await API.live(); } catch (e) {} paintPill(); if ($('#anow')) paintNow(); if (V.n === 'room' && $('#livebox')) paintLiveBox(); if (V.n === 'home') paintHomeLive(); }
 function paintPill() { var p = $('#pill'); if (!p) return; p.innerHTML = '<i class="dot"></i>' + bn(LIVE.reading) + ' জন পড়ছে'; }
 function tick() {
   tickN++;
@@ -984,7 +986,7 @@ function navList() { var l = [['home', 'হোম', 'home'], ['room', 'রিড
 function shell() {
   return '<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="gg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8c964"/><stop offset="1" stop-color="#ffd21f"/></linearGradient><linearGradient id="gk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe27a"/><stop offset="1" stop-color="#b8860b"/></linearGradient></defs></svg>' +
     '<header class="hdr"><div class="hdr-in"><button class="hb hide" id="hback" data-a="pback" aria-label="Back">' + ic('back') + '<span>Back</span></button><div class="plate"><img src="' + LOGO + '" alt=""></div><div class="bt">Nursing Network</div><button class="livepill" id="pill" data-a="go" data-n="room"></button><button class="hav" id="hav" data-a="go" data-n="me" aria-label="প্রোফাইল"></button></div></header>' +
-    '<div id="livebar"></div><main class="main" id="main"></main>';
+    '<div id="pinbar"></div><div id="livebar"></div><main class="main" id="main"></main>';
 }
 function updateNav() {
   var b = $('#hback'), h = $('#hav'), hd = $('.hdr');
@@ -997,7 +999,7 @@ function render() {
   if (SS && SS.mode === 'web' && V.n !== 'study') sessEnd();
   if (V.n === 'admin' && ME.role !== 'admin') V = { n: 'home', a: null };
   if (!$('#main')) $('#app').innerHTML = shell();
-  updateNav(); paintPill(); paintLive();
+  updateNav(); paintPill(); paintLive(); paintPin();
   var tk = ++RT, f = VIEWS[V.n] || VIEWS.home;
   Promise.resolve().then(function () { return f(tk); }).catch(function (e) { if (tk === RT) setMain('<div class="empty">কিছু একটা সমস্যা হয়েছে<br><small>' + esc(errMsg(e)) + '</small></div>'); });
 }
@@ -1095,7 +1097,7 @@ VIEWS.home = async function (tk) {
   checkMsgs();
   MY.sess = r[0]; MY.mist = r[2]; var m = dayMap(r[0]), today = m[dkey(new Date())] || 0, goal = ME.goal_min * 60, fr = Math.min(1, today / goal), C = 314.16;
   var days = lastDays(m, 7), week = days.reduce(function (a, x) { return a + x.s; }, 0), st = calcStreak(m), mc = Object.keys(r[2]).length;
-  var nt = r[1].slice(0, 2).map(function (n) { return '<div class="notice">' + ic('mega') + '<div><b>' + esc(n.title) + '</b><span>' + esc(n.body || '') + '</span></div></div>'; }).join('');
+  var nt = r[1].slice(0, 2).map(function (n) { return '<div class="notice">' + ic('mega') + '<div><b>' + esc(n.title) + '</b><span>' + esc(n.body || '') + '</span>' + imgTag(n.image_url) + '</div></div>'; }).join('');
   setMain('<div class="hello">' + av(ME.name, 'lg', '', myPhoto()) + '<div><h1>স্বাগতম, ' + esc(firstName(ME.name)) + '</h1><p>' + esc(ME.college || '') + '</p></div></div>' + nt + salBanner() + mainTiles() + '<div id="hl1"></div>' + salStrip() +
     (SS ? '<div class="cta" data-a="go" data-n="room"><div class="ic">' + ic('clock') + '</div><div><h3>চলমান সেশন: <span data-clock class="yel">' + clock(secs()) + '</span></h3></div></div>' : '') +
     '<div class="card"><div class="goal"><div class="gring"><svg width="118" height="118" viewBox="0 0 118 118"><circle cx="59" cy="59" r="50" fill="none" stroke="#221e14" stroke-width="11"/><circle cx="59" cy="59" r="50" fill="none" stroke="url(#gg)" stroke-width="11" stroke-linecap="round" stroke-dasharray="' + C + '" stroke-dashoffset="' + (C * (1 - fr)).toFixed(1) + '"/></svg><div class="t"><div><b>' + bn(Math.round(fr * 100)) + '%</b><br><span>আজকের লক্ষ্য</span></div></div></div>' +
@@ -1620,8 +1622,40 @@ async function paintLive(force) {
   if (force || Date.now() - LCB_T > 15000) { try { LCB = await API.liveGet(); LCB_T = Date.now(); } catch (e) {} }
   b = $('#livebar'); if (!b) return;
   b.innerHTML = (LCB && /^https?:\/\//i.test(LCB.u || '')) ? '<a class="livecls" href="' + esc(LCB.u) + '" target="_blank" rel="noopener"><span class="d"></span><div><b>' + esc(LCB.t || 'নার্সিং স্পেশাল ক্লাস চলছে') + '</b><span>' + esc(LCB.s || 'দ্রুত ক্লাসে যাও') + '</span></div><span class="go">›</span></a>' : '';
+  announce();
 }
-setInterval(function () { if (ME) paintLive(true); }, 30000);
+function say(txt) { try { if (!window.speechSynthesis) return; var u = new SpeechSynthesisUtterance(txt); u.lang = 'bn-BD'; var v = (speechSynthesis.getVoices() || []).filter(function (x) { return /^bn/i.test(x.lang); })[0]; if (v) u.voice = v; u.rate = 0.95; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {} }
+function seenGet(k) { try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch (e) { return []; } }
+function seenAdd(k, v) { var a = seenGet(k); a.push(v); try { localStorage.setItem(k, JSON.stringify(a.slice(-50))); } catch (e) {} }
+var PIN_Q = null;
+function imgTag(u) { return u ? '<img src="' + esc(u) + '" alt="" style="display:block;max-width:100%;max-height:280px;border-radius:12px;margin-top:8px">' : ''; }
+function shrinkImg(file, max) { return new Promise(function (res, rej) { var im = new Image(), u = URL.createObjectURL(file); im.onload = function () { var s = Math.min(1, max / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); c.toBlob(function (b) { b ? res(b) : rej(new Error('ছবি তৈরি হয়নি')); }, 'image/jpeg', 0.82); }; im.onerror = function () { rej(new Error('ছবি পড়া যায়নি')); }; im.src = u; }); }
+async function pickImg(id) { var f = $(id) && $(id).files && $(id).files[0]; if (!f) return ''; return await API.upload(await shrinkImg(f, 1000)); }
+function announce() {
+  var m = $('#modal'); if (!ME || ME.role === 'admin' || document.hidden || (m && !m.classList.contains('hide'))) return;
+  if (LCB && /^https?:\/\//i.test(LCB.u || '')) {
+    var k = LCB.u + '|' + (LCB.at || '');
+    if (localStorage.getItem('nn_live_seen') !== k) {
+      try { localStorage.setItem('nn_live_seen', k); } catch (e) {}
+      say('ক্লাস শুরু হয়েছে, দ্রুত ক্লাসে যাও');
+      modal('<h3>ক্লাস শুরু হয়েছে!</h3><p style="margin:8px 0 14px">দ্রুত ক্লাসে যাও।</p><a class="btn pri full" href="' + esc(LCB.u) + '" target="_blank" rel="noopener" data-a="close">ক্লাসে যাও</a>');
+      return;
+    }
+  }
+  var seen = seenGet('nn_pin_seen'), n = PIN.filter(function (x) { return seen.indexOf(x.id) < 0; })[0];
+  if (n) { seenAdd('nn_pin_seen', n.id); PIN_Q = n; say('আজকের পিন মেসেজ দেখেছো?'); modal('<h3>আজকের পিন মেসেজ দেখেছো?</h3><div class="row" style="margin-top:14px"><button class="btn full" data-a="pinno">না</button><button class="btn pri full" data-a="close">হ্যাঁ</button></div>'); }
+}
+ACT.pinshow = function (t) { PIN_Q = PIN[+t.dataset.i]; ACT.pinno(); };
+ACT.pinno = function () { var n = PIN_Q; if (!n) { closeModal(); return; } modal('<h3>' + esc(n.title) + '</h3><div class="muted" style="margin:10px 0 14px;white-space:pre-wrap">' + esc(n.body || '') + '</div>' + imgTag(n.image_url) + '<button class="btn pri full" data-a="close" style="margin-top:14px">বুঝেছি</button>'); };
+var PIN = [], PIN_T = 0;
+async function paintPin(force) {
+  var b = $('#pinbar'); if (!b || !ME) return;
+  if (force || Date.now() - PIN_T > 15000) { try { PIN = (await API.notices()).filter(function (n) { return n.pinned; }).slice(0, 2); PIN_T = Date.now(); } catch (e) {} }
+  b = $('#pinbar'); if (!b) return;
+  b.innerHTML = PIN.map(function (n, i) { return '<div class="notice" data-a="pinshow" data-i="' + i + '" style="margin:8px 12px 0;cursor:pointer">' + ic('mega') + '<div><b>' + esc(n.title) + '</b><span>' + esc(n.body || '') + '</span>' + (n.image_url ? '<span style="color:#f5c518">📷 ছবি দেখতে ট্যাপ করুন</span>' : '') + '</div></div>'; }).join('');
+  announce();
+}
+setInterval(function () { if (ME) { paintLive(true); paintPin(true); } }, 20000);
 function liveForm(c) {
   c = c || {};
   return '<div class="card edge"><div class="row sp"><b>' + ic('play') + ' লাইভ ক্লাস লিংক</b>' + (c.u ? '<span class="badge g">চালু</span>' : '<span class="badge r">বন্ধ</span>') + '</div>' +
@@ -1633,7 +1667,7 @@ function liveForm(c) {
 
 /* ---------- admin ---------- */
 var AS = { tab: 'dash', q: '', st: null };
-var ATABS = [['dash', 'ড্যাশবোর্ড'], ['stu', 'শিক্ষার্থী'], ['rep', 'রিপোর্ট'], ['not', 'নোটিশ ও ক্লাস'], ['msg', 'মেসেজ']];
+var ATABS = [['dash', 'ড্যাশবোর্ড'], ['stu', 'শিক্ষার্থী'], ['rep', 'রিপোর্ট'], ['not', 'নোটিশ ও ক্লাস'], ['now', 'এখন পড়ছে'], ['msg', 'মেসেজ']];
 function hrs(s) { return bn((s / 3600).toFixed(1)) + ' ঘ'; }
 VIEWS.admin = async function (tk) {
   var head = '<div class="pg-h"><h1>অ্যাডমিন প্যানেল</h1></div><div class="chips">' + ATABS.map(function (x) { return '<button class="chip ' + (AS.tab === x[0] ? 'on' : '') + '" data-a="atab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><div id="abody">' + skel(4) + '</div>';
@@ -1651,37 +1685,49 @@ VIEWS.admin = async function (tk) {
     } else if (AS.tab === 'rep') {
       var rp = await API.adminReports(); if (tk !== RT) return;
       h = rp.length ? rp.map(function (r) { return '<div class="card"><div class="row sp"><span class="badge ' + (r.status === 'open' ? 'r' : 'g') + '">' + (r.status === 'open' ? 'খোলা' : 'সমাধান') + '</span><span class="muted xs">' + ago(r.created_at) + '</span></div><div class="qt" style="margin:8px 0;font-weight:600">' + esc(r.qtext || '') + '</div><div class="muted sm">নোট: ' + esc(r.note || '—') + '</div><div class="muted xs" style="margin-top:6px">প্রশ্ন আইডি: ' + esc(r.qid) + (r.profiles ? ' · ' + esc(r.profiles.name) + ' (' + esc(r.profiles.phone) + ')' : '') + '</div>' + (r.status === 'open' ? '<button class="btn ok sm" style="margin-top:10px" data-a="rdone" data-id="' + esc(r.id) + '">' + ic('check') + 'সমাধান হয়েছে</button>' : '') + '</div>'; }).join('') : '<div class="card empty">কোনো রিপোর্ট নেই</div>';
+    } else if (AS.tab === 'now') {
+      await refreshLive(); if (tk !== RT) return;
+      h = '<div id="anow"></div>';
     } else if (AS.tab === 'msg') {
-      var mr = AS.mr || 'week', tp = await API.adminTop(mr, 20); if (tk !== RT) return;
-      h = '<div class="chips" style="margin-bottom:10px">' + [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস']].map(function (x) { return '<button class="chip ' + (mr === x[0] ? 'on' : '') + '" data-a="mrange" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-        '<div class="card edge"><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="mb" maxlength="400">{name}, দারুণ পড়ছো! এভাবেই চালিয়ে যাও।</textarea></div><button class="btn pri full" data-a="msend">' + ic('mega') + 'নির্বাচিতদের পাঠাও</button></div>' +
-        '<button class="btn ghost full" style="margin:10px 0" data-a="mall">সব নির্বাচন / বাতিল</button>' +
-        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + (i < 10 ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><b class="yel">' + hrs(s.seconds) + '</b></label>'; }).join('') : '<div class="empty">এই সময়ে কেউ পড়েনি</div>');
+      var mr = AS.mr || 'week', tp;
+      if (mr === 'all') { if (!AS.st) AS.st = await API.adminStudents(); tp = AS.st.filter(function (x) { return x.role !== 'admin' && !x.blocked; }).sort(function (x, y) { return y.secs - x.secs; }).map(function (x) { return { id: x.id, name: x.name, phone: x.phone, seconds: x.secs }; }); }
+      else tp = await API.adminTop(mr, 20);
+      if (tk !== RT) return;
+      h = '<div class="chips" style="margin-bottom:10px">' + [['day', 'আজ'], ['week', 'এই সপ্তাহ'], ['month', 'এই মাস'], ['all', 'সব ছাত্র']].map(function (x) { return '<button class="chip ' + (mr === x[0] ? 'on' : '') + '" data-a="mrange" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+        '<div class="card edge"><div class="f"><label>মেসেজ (নামের জন্য {name} লিখুন)</label><textarea id="mb" maxlength="400">{name}, দারুণ পড়ছো! এভাবেই চালিয়ে যাও।</textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="mimg" accept="image/*"></div><button class="btn pri full" data-a="msend">' + ic('mega') + 'নির্বাচিতদের পাঠাও</button></div>' +
+        '<input class="inp" placeholder="নাম / নম্বর খুঁজুন…" data-in="msq" style="width:100%;margin:10px 0"><button class="btn ghost full" style="margin-bottom:10px" data-a="mall">সব নির্বাচন / বাতিল</button>' +
+        (tp.length ? tp.map(function (s, i) { return '<label class="card row sp mrow" data-q="' + esc((s.name + ' ' + s.phone).toLowerCase()) + '" style="cursor:pointer"><span class="row"><input type="checkbox" class="mck" value="' + esc(s.id) + '" ' + (mr !== 'all' && i < 10 ? 'checked' : '') + '><b style="margin-left:8px">' + bn(i + 1) + '. ' + esc(s.name) + '</b></span><b class="yel">' + hrs(s.seconds) + '</b></label>'; }).join('') : '<div class="empty">কোনো তথ্য নেই</div>');
     } else {
       var nt = await API.notices(); if (tk !== RT) return;
-      h = liveForm(await API.liveGet().catch(function () { return null; })) + '<div class="card edge"><div class="f"><label>শিরোনাম</label><input id="nt" maxlength="80"></div><div class="f"><label>বার্তা</label><textarea id="nb" maxlength="400"></textarea></div><label class="chk"><input type="checkbox" id="np" checked><span>উপরে পিন করো</span></label><button class="btn pri full" data-a="nadd">' + ic('mega') + 'নোটিশ দাও</button></div>' +
+      h = liveForm(await API.liveGet().catch(function () { return null; })) + '<div class="card edge"><div class="f"><label>শিরোনাম</label><input id="nt" maxlength="80"></div><div class="f"><label>বার্তা</label><textarea id="nb" maxlength="400"></textarea></div><div class="f"><label>ছবি (ঐচ্ছিক)</label><input type="file" id="nimg" accept="image/*"></div><label class="chk"><input type="checkbox" id="np" checked><span>উপরে পিন করো</span></label><button class="btn pri full" data-a="nadd">' + ic('mega') + 'নোটিশ দাও</button></div>' +
         nt.map(function (n) { return '<div class="card"><div class="row sp"><b>' + esc(n.title) + '</b><button class="btn danger sm" data-a="ndel" data-id="' + esc(n.id) + '">' + ic('trash') + '</button></div><div class="muted sm" style="margin-top:4px">' + esc(n.body || '') + '</div><div class="muted xs" style="margin-top:6px">' + ago(n.created_at) + (n.pinned ? ' · পিন করা' : '') + '</div></div>'; }).join('');
     }
   } catch (e) { h = '<div class="empty">লোড করা যায়নি<br><small>' + esc(errMsg(e)) + '</small></div>'; }
   if (tk !== RT) return; $('#abody').innerHTML = h;
-  if (AS.tab === 'dash') paintLiveBox(); if (AS.tab === 'stu' && AS.st) stuRows();
+  if (AS.tab === 'dash') paintLiveBox(); if (AS.tab === 'stu' && AS.st) stuRows(); if (AS.tab === 'now') paintNow();
 };
 function stuRows() {
   var q = AS.q.toLowerCase(), l = AS.st.filter(function (s) { return !q || (s.name + ' ' + s.phone + ' ' + (s.college || '')).toLowerCase().indexOf(q) >= 0; });
   $('#acount').textContent = bn(l.length) + ' জন';
   $('#atb').innerHTML = l.slice(0, 300).map(function (s) { return '<div class="card"><div class="row sp"><b>' + esc(s.name) + '</b>' + (s.role === 'admin' ? '<span class="badge">অ্যাডমিন</span>' : s.blocked ? '<span class="badge r">ব্যান</span>' : '<span class="badge g">চালু</span>') + '</div><div style="margin-top:6px"><a href="tel:' + esc(s.phone) + '" class="yel b">' + esc(s.phone) + '</a> · ' + esc(s.course || '') + '</div><div class="muted sm">' + esc(s.college || '') + (s.district ? ' · ' + esc(distBn(s.district)) : '') + '</div><div class="muted xs">পড়েছে ' + hrs(s.secs) + ' · পরীক্ষা ' + bn(s.att) + ' · শেষ দেখা ' + ago(s.last_seen) + '</div><div class="row" style="margin-top:10px"><button class="btn sm full" data-a="astu" data-id="' + esc(s.id) + '">বিস্তারিত</button>' + (s.role === 'admin' ? '' : '<button class="btn sm full ' + (s.blocked ? 'ok' : 'danger') + '" data-a="aban" data-id="' + esc(s.id) + '" data-f="' + (s.blocked ? '0' : '1') + '">' + (s.blocked ? 'আনব্যান' : 'ব্যান') + '</button>') + '</div></div>'; }).join('') || '<div class="card empty">কোনো মেম্বার নেই</div>';
 }
+function paintNow() {
+  var b = $('#anow'); if (!b) return; var l = LIVE.list || [];
+  b.innerHTML = '<div class="row sp" style="margin-bottom:10px"><h3>এখন যারা পড়ছে</h3><span class="badge g">' + bn(LIVE.reading) + ' জন পড়ছে' + (LIVE.brk ? ' · ' + bn(LIVE.brk) + ' জন বিরতিতে' : '') + '</span></div>' +
+    (l.length ? l.map(function (x) { return '<div class="card"><div class="row sp"><b>' + esc(x.name) + '</b><span class="badge ' + (x.status === 'live' ? 'g' : 'r') + '">' + (x.status === 'live' ? 'পড়ছে' : 'বিরতি') + '</span></div><div class="muted sm">' + esc(x.subject || '') + (x.topic ? ' · ' + esc(x.topic) : '') + '</div><div class="muted xs">' + esc(x.college || '') + ' · ' + dur(x.seconds) + '</div></div>'; }).join('') : '<div class="empty">এই মুহূর্তে কেউ পড়ছে না</div>');
+}
+ACT.msq = function (t) { var q = t.value.toLowerCase(); Array.prototype.forEach.call(document.querySelectorAll('.mrow'), function (r) { r.style.display = (!q || r.dataset.q.indexOf(q) >= 0) ? '' : 'none'; }); };
 ACT.mrange = function (t) { AS.mr = t.dataset.v; render(); };
 ACT.mall = function () { var c = document.querySelectorAll('.mck'), on = !Array.prototype.every.call(c, function (x) { return x.checked; }); Array.prototype.forEach.call(c, function (x) { x.checked = on; }); };
 ACT.msend = async function () {
   var ids = Array.prototype.map.call(document.querySelectorAll('.mck:checked'), function (x) { return x.value; }), b = ($('#mb').value || '').trim();
   if (!ids.length || !b) { toast('কাউকে নির্বাচন করুন ও মেসেজ লিখুন'); return; }
-  try { var n = await API.adminSend(ids, b); toast(bn(n) + ' জনকে পাঠানো হয়েছে'); } catch (e) { toast(errMsg(e)); }
+  try { var im = await pickImg('#mimg'); var n = await API.adminSend(ids, b, im); toast(bn(n) + ' জনকে পাঠানো হয়েছে'); } catch (e) { toast(errMsg(e)); }
 };
 function checkMsgs() {
   API.myMessages().then(function (l) {
     if (!l || !l.length) return;
-    modal('<h3>আপনার জন্য বার্তা</h3>' + l.map(function (m) { return '<div class="notice" style="margin-top:10px">' + ic('mega') + '<div><span>' + esc(m.body) + '</span></div></div>'; }).join('') + '<button class="btn pri full" data-a="close" style="margin-top:14px">ঠিক আছে</button>');
+    modal('<h3>আপনার জন্য বার্তা</h3>' + l.map(function (m) { return '<div class="notice" style="margin-top:10px">' + ic('mega') + '<div><span>' + esc(m.body) + '</span>' + imgTag(m.image) + '</div></div>'; }).join('') + '<button class="btn pri full" data-a="close" style="margin-top:14px">ঠিক আছে</button>');
     API.ackMessages().catch(function () { });
   }).catch(function () { });
 }
@@ -1699,10 +1745,10 @@ ACT.astu = async function (t) {
 };
 ACT.ablock = async function (t) { try { await API.adminBlock(t.dataset.id, t.dataset.f === '1'); AS.st = null; closeModal(); toast('হয়ে গেছে'); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.rdone = async function (t) { try { await API.adminResolve(t.dataset.id); render(); } catch (e) { toast(errMsg(e)); } };
-ACT.nadd = async function () { var ti = ($('#nt').value || '').trim(); if (!ti) { toast('শিরোনাম লেখো'); return; } try { await API.adminNoticeAdd({ title: ti, body: ($('#nb').value || '').trim(), pinned: $('#np').checked }); toast('নোটিশ দেওয়া হয়েছে'); render(); } catch (e) { toast(errMsg(e)); } };
-ACT.lset = async function () { var u = ($('#lcu').value || '').trim(); if (!/^https?:\/\/\S+$/i.test(u)) { toast('সঠিক লিংক দাও (https:// দিয়ে শুরু)'); return; } try { await API.liveSet({ u: u, t: ($('#lct').value || '').trim(), s: ($('#lcs').value || '').trim() }); toast('ক্লাস লিংক চালু হয়েছে'); paintLive(true); render(); } catch (e) { toast(errMsg(e)); } };
+ACT.nadd = async function () { var ti = ($('#nt').value || '').trim(); if (!ti) { toast('শিরোনাম লেখো'); return; } try { PIN_T = 0; var im = await pickImg('#nimg'); await API.adminNoticeAdd({ title: ti, body: ($('#nb').value || '').trim(), pinned: $('#np').checked, image_url: im || null }); toast('নোটিশ দেওয়া হয়েছে'); render(); } catch (e) { toast(errMsg(e)); } };
+ACT.lset = async function () { var u = ($('#lcu').value || '').trim(); if (!/^https?:\/\/\S+$/i.test(u)) { toast('সঠিক লিংক দাও (https:// দিয়ে শুরু)'); return; } try { await API.liveSet({ u: u, t: ($('#lct').value || '').trim(), s: ($('#lcs').value || '').trim(), at: Date.now() }); toast('ক্লাস লিংক চালু হয়েছে'); paintLive(true); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.lclr = async function () { try { await API.liveClear(); toast('ক্লাস ব্যানার বন্ধ হয়েছে'); paintLive(true); render(); } catch (e) { toast(errMsg(e)); } };
-ACT.ndel = async function (t) { try { await API.adminNoticeDel(t.dataset.id); render(); } catch (e) { toast(errMsg(e)); } };
+ACT.ndel = async function (t) { try { PIN_T = 0; await API.adminNoticeDel(t.dataset.id); render(); } catch (e) { toast(errMsg(e)); } };
 ACT.csv = function () {
   var rows = [['নাম', 'নম্বর', 'কলেজ', 'কোর্স', 'মোট ঘণ্টা', 'পরীক্ষা', 'নির্ভুলতা %', 'যোগদান', 'শেষ দেখা', 'বন্ধ']].concat((AS.st || []).map(function (s) { return [s.name, s.phone, s.college, s.course, (s.secs / 3600).toFixed(1), s.att, s.tot ? pct(s.cor, s.tot) : '', (s.created_at || '').slice(0, 10), (s.last_seen || '').slice(0, 16), s.blocked ? 'হ্যাঁ' : '']; }));
   var csv = '﻿' + rows.map(function (r) { return r.map(function (c) { return '"' + String(c == null ? '' : c).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
@@ -1710,7 +1756,9 @@ ACT.csv = function () {
 };
 
 /* ================= boot ================= */
-async function afterLogin() { await sessRestore(); refreshLive(); }
+var RT_ON = false;
+function startRT() { if (RT_ON) return; RT_ON = true; try { API.sub(function (k) { if (k === 'notice') { paintLive(true); paintPin(true); } else checkMsgs(); }); } catch (e) {} }
+async function afterLogin() { await sessRestore(); refreshLive(); startRT(); }
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   if (DEMO) API = mkDemo();
