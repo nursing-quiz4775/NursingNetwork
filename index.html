@@ -913,6 +913,8 @@ function mkSB() {
   A.marksBoard = async function (r) { return ck(await sb.rpc('marks_board', { p_range: r })); };
   A.recentResults = async function () { return ck(await sb.rpc('recent_results', { p_limit: 20 })); };
   A.dailyMerit = async function (day, track) { return ck(await sb.rpc('daily_merit', { p_day: day, p_track: track })); };
+  A.hasPw = async function () { return ck(await sb.rpc('has_my_password')) === true; };
+  A.savePw = async function (pw) { var r = await sb.auth.signInWithPassword({ email: em(ME.phone), password: pw }); if (r.error) throw r.error; ck(await sb.rpc('save_my_password', { p_pw: pw })); };
   A.livePing = async function (o) { try { ck(await sb.rpc('live_ping', { p_mode: o.mode, p_status: o.status, p_label: o.label || '', p_topic: o.topic || '', p_seconds: o.seconds || 0 })); } catch (e) {} };
   A.liveEnd = async function () { try { ck(await sb.rpc('live_clear')); } catch (e) {} };
   A.saveAttempt = async function (o) { ck(await sb.from('attempts').insert({ subject_key: o.subject, subject_label: o.label, topic: o.topic, kind: o.kind, total: o.total, correct: o.correct, seconds: o.seconds })); };
@@ -929,7 +931,7 @@ function mkSB() {
   A.notices = async function () { return ck(await sb.from('notices').select('*').order('pinned', { ascending: false }).order('created_at', { ascending: false }).limit(12)).filter(function (n) { return n.title !== '__live__'; }).slice(0, 10); };
   A.report = async function (o) { ck(await sb.from('reports').insert({ qid: o.qid, qtext: o.qtext, note: o.note })); };
   A.adminStats = async function () { return ck(await sb.rpc('admin_stats')); };
-  A.adminStudents = async function () { var l = ck(await sb.rpc('admin_students')), pm = {}; try { (ck(await sb.rpc('admin_passwords')) || []).forEach(function (r) { pm[r.uid] = r.pw; }); } catch (e) {} return (l || []).map(function (x) { x.pw = pm[x.id]; return x; }); };
+  A.adminStudents = async function () { var l = ck(await sb.rpc('admin_students')), pm = {}; try { (ck(await sb.rpc('admin_passwords')) || []).forEach(function (r) { pm[r.uid] = r.pw; }); window.PWDB = true; } catch (e) { window.PWDB = false; } return (l || []).map(function (x) { x.pw = pm[x.id]; return x; }); };
   A.adminStudent = async function (id) { return ck(await sb.rpc('admin_student', { p_uid: id })); };
   A.adminBlock = async function (id, f) { ck(await sb.rpc('admin_set_blocked', { p_uid: id, p_flag: f })); };
   A.adminReports = async function () { return ck(await sb.from('reports').select('*, profiles(name,phone)').order('created_at', { ascending: false }).limit(200)); };
@@ -1813,7 +1815,7 @@ VIEWS.admin = async function (tk) {
         '<div class="sec"><h2>গত ১৪ দিন (মোট পড়ার সময়)</h2></div><div class="card">' + chartHTML(days, 0) + '</div><div class="sec"><h2>এখন যারা পড়ছে</h2></div><div class="card" id="livebox"></div>';
     } else if (AS.tab === 'stu') {
       if (!AS.st) AS.st = await API.adminStudents(); if (tk !== RT) return;
-      h = '<input class="inp" id="aq" placeholder="নাম / নম্বর / কলেজ খুঁজুন…" value="' + esc(AS.q) + '" data-in="aq" style="width:100%;margin-bottom:10px"><div class="row" style="margin-bottom:10px"><button class="btn pri full" data-a="xpdf">PDF ডাউনলোড</button><button class="btn ok full" data-a="xxls">Excel ডাউনলোড</button></div><div class="muted sm" style="margin-bottom:8px" id="acount"></div><div id="atb"></div>';
+      h = '<input class="inp" id="aq" placeholder="নাম / নম্বর / কলেজ খুঁজুন…" value="' + esc(AS.q) + '" data-in="aq" style="width:100%;margin-bottom:10px"><div class="row" style="margin-bottom:10px"><button class="btn pri full" data-a="xpdf">PDF ডাউনলোড</button><button class="btn ok full" data-a="xxls">Excel ডাউনলোড</button></div>' + (window.PWDB === false ? '<div class="notice" style="margin-bottom:10px">⚠️<div><b>পাসওয়ার্ড সংরক্ষণ চালু নেই।</b> Supabase SQL Editor-এ nn-setup.sql চালান।</div></div>' : '') + '<div class="muted sm" style="margin-bottom:8px" id="acount"></div><div id="atb"></div>';
     } else if (AS.tab === 'rep') {
       var rp = await API.adminReports(); if (tk !== RT) return;
       h = rp.length ? rp.map(function (r) { return '<div class="card"><div class="row sp"><span class="badge ' + (r.status === 'open' ? 'r' : 'g') + '">' + (r.status === 'open' ? 'খোলা' : 'সমাধান') + '</span><span class="muted xs">' + ago(r.created_at) + '</span></div><div class="qt" style="margin:8px 0;font-weight:600">' + esc(r.qtext || '') + '</div><div class="muted sm">নোট: ' + esc(r.note || '—') + '</div><div class="muted xs" style="margin-top:6px">প্রশ্ন আইডি: ' + esc(r.qid) + (r.profiles ? ' · ' + esc(r.profiles.name) + ' (' + esc(r.profiles.phone) + ')' : '') + '</div>' + (r.status === 'open' ? '<button class="btn ok sm" style="margin-top:10px" data-a="rdone" data-id="' + esc(r.id) + '">' + ic('check') + 'সমাধান হয়েছে</button>' : '') + '</div>'; }).join('') : '<div class="card empty">কোনো রিপোর্ট নেই</div>';
@@ -1906,7 +1908,7 @@ ACT.msendone = async function (t) {
 function stuRows() {
   var q = AS.q.toLowerCase(), l = AS.st.filter(function (s) { return !q || (s.name + ' ' + s.phone + ' ' + (s.college || '')).toLowerCase().indexOf(q) >= 0; });
   $('#acount').textContent = bn(l.length) + ' জন';
-  $('#atb').innerHTML = l.slice(0, 300).map(function (s) { return '<div class="card"><div class="row sp"><b>' + esc(s.name) + '</b>' + (s.role === 'admin' ? '<span class="badge">অ্যাডমিন</span>' : s.blocked ? '<span class="badge r">ব্যান</span>' : '<span class="badge g">চালু</span>') + '</div><div style="margin-top:6px"><a href="tel:' + esc(s.phone) + '" class="yel b">' + esc(s.phone) + '</a> · ' + esc(s.course || '') + '</div>' + (s.role === 'admin' ? '' : '<div class="sm" style="margin-top:4px">🔑 পাসওয়ার্ড: <b class="yel" style="user-select:all">' + (s.pw ? esc(s.pw) : '—') + '</b></div>') + '<div class="muted sm">' + esc(s.college || '') + (s.district ? ' · ' + esc(distBn(s.district)) : '') + '</div><div class="muted xs">পড়েছে ' + hrs(s.secs) + ' · পরীক্ষা ' + bn(s.att) + ' · শেষ দেখা ' + ago(s.last_seen) + '</div><div class="row" style="margin-top:10px"><button class="btn sm full" data-a="astu" data-id="' + esc(s.id) + '">বিস্তারিত</button>' + (s.role === 'admin' || s.blocked ? '' : '<button class="btn sm pri full" style="white-space:nowrap" data-a="mone" data-id="' + esc(s.id) + '">✉️ মেসেজ</button>') + (s.role === 'admin' ? '' : '<button class="btn sm full ' + (s.blocked ? 'ok' : 'danger') + '" data-a="aban" data-id="' + esc(s.id) + '" data-f="' + (s.blocked ? '0' : '1') + '">' + (s.blocked ? 'আনব্যান' : 'ব্যান') + '</button>') + '</div></div>'; }).join('') || '<div class="card empty">কোনো মেম্বার নেই</div>';
+  $('#atb').innerHTML = l.slice(0, 300).map(function (s) { return '<div class="card"><div class="row sp"><b>' + esc(s.name) + '</b>' + (s.role === 'admin' ? '<span class="badge">অ্যাডমিন</span>' : s.blocked ? '<span class="badge r">ব্যান</span>' : '<span class="badge g">চালু</span>') + '</div><div style="margin-top:6px"><a href="tel:' + esc(s.phone) + '" class="yel b">' + esc(s.phone) + '</a> · ' + esc(s.course || '') + '</div>' + (s.role === 'admin' ? '' : '<div class="sm" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">🔑 পাসওয়ার্ড: ' + (s.pw ? '<button class="btn sm" style="padding:6px 14px" data-a="cpw" data-v="' + esc(s.pw) + '"><b class="yel">' + esc(s.pw) + '</b>&nbsp; 📋 কপি</button>' : '<b class="yel">—</b><span class="muted xs">(এখনো সেভ হয়নি)</span>') + '</div>') + '<div class="muted sm">' + esc(s.college || '') + (s.district ? ' · ' + esc(distBn(s.district)) : '') + '</div><div class="muted xs">পড়েছে ' + hrs(s.secs) + ' · পরীক্ষা ' + bn(s.att) + ' · শেষ দেখা ' + ago(s.last_seen) + '</div><div class="row" style="margin-top:10px"><button class="btn sm full" data-a="astu" data-id="' + esc(s.id) + '">বিস্তারিত</button>' + (s.role === 'admin' || s.blocked ? '' : '<button class="btn sm pri full" style="white-space:nowrap" data-a="mone" data-id="' + esc(s.id) + '">✉️ মেসেজ</button>') + (s.role === 'admin' ? '' : '<button class="btn sm full ' + (s.blocked ? 'ok' : 'danger') + '" data-a="aban" data-id="' + esc(s.id) + '" data-f="' + (s.blocked ? '0' : '1') + '">' + (s.blocked ? 'আনব্যান' : 'ব্যান') + '</button>') + '</div></div>'; }).join('') || '<div class="card empty">কোনো মেম্বার নেই</div>';
 }
 function paintNow() {
   var b = $('#anow'); if (!b) return; var l = LIVE.list || [];
@@ -1940,7 +1942,7 @@ ACT.astu = async function (t) {
   modal('<div class="skel"></div><div class="skel"></div>', 'wide');
   try {
     var d = await API.adminStudent(t.dataset.id), p = d.profile, pwr = (AS.st || []).filter(function (x) { return x.id === t.dataset.id; })[0], days = (d.days || []).map(function (x) { return { d: new Date(x.d + 'T00:00:00'), s: x.s }; }), mx = Math.max.apply(null, d.by_subject.map(function (x) { return x.secs; }).concat([1]));
-    modal('<div class="row">' + av(p.name, 'lg', '', p.avatar_url) + '<div><h3>' + esc(p.name) + '</h3><div class="muted sm">' + esc(p.phone) + '</div>' + (p.role === 'admin' ? '' : '<div class="muted sm">🔑 পাসওয়ার্ড: <b class="yel" style="user-select:all">' + (pwr && pwr.pw ? esc(pwr.pw) : '—') + '</b></div>') + '<div class="muted sm">' + esc(p.college || '') + ' · ' + esc(p.course || '') + (p.district ? ' · ' + esc(distBn(p.district)) : '') + '</div></div></div>' +
+    modal('<div class="row">' + av(p.name, 'lg', '', p.avatar_url) + '<div><h3>' + esc(p.name) + '</h3><div class="muted sm">' + esc(p.phone) + '</div>' + (p.role === 'admin' ? '' : '<div class="sm" style="margin:6px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">🔑 পাসওয়ার্ড: ' + (pwr && pwr.pw ? '<button class="btn sm" style="padding:6px 14px" data-a="cpw" data-v="' + esc(pwr.pw) + '"><b class="yel">' + esc(pwr.pw) + '</b>&nbsp; 📋 কপি</button>' : '<b class="yel">—</b><span class="muted xs">(এখনো সেভ হয়নি)</span>') + '</div>') + '<div class="muted sm">' + esc(p.college || '') + ' · ' + esc(p.course || '') + (p.district ? ' · ' + esc(distBn(p.district)) : '') + '</div></div></div>' +
       '<div class="sec"><h2>বিষয় অনুযায়ী সময়</h2></div>' + (d.by_subject.length ? d.by_subject.map(function (x) { return '<div style="margin-bottom:10px"><div class="row sp sm"><span>' + esc(x.label) + '</span><b class="yel">' + hrs(x.secs) + '</b></div><div class="bar"><i style="width:' + Math.round(100 * x.secs / mx) + '%"></i></div></div>'; }).join('') : '<div class="muted sm">এখনো কিছু পড়েনি</div>') +
       '<div class="sec"><h2>গত ১৪ দিন</h2></div>' + chartHTML(days, 0) + '<div class="sec"><h2>সাম্প্রতিক পরীক্ষা</h2></div>' + (d.attempts.length ? d.attempts.slice(0, 8).map(function (a) { return '<div class="row sp sm" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>' + esc(a.topic || a.subject_label) + '</span><b class="' + (pct(a.correct, a.total) >= 70 ? 'grn' : 'yel') + '">' + bn(a.correct) + '/' + bn(a.total) + '</b></div>'; }).join('') : '<div class="muted sm">কোনো পরীক্ষা নেই</div>') +
       (p.role !== 'admin' && !p.blocked ? '<button class="btn pri full" style="margin-top:16px" data-a="mone" data-id="' + esc(p.id) + '">✉️ মেসেজ দিন</button>' : '') +
@@ -1970,7 +1972,28 @@ async function devCheck() {
   try { await sessEnd(); } catch (e) {} try { await API.signOut(); } catch (e) {}
   ME = null; V = { n: 'home', a: null }; try { location.hash = ''; } catch (e) {} render(); toast('এই একাউন্টে ইতিমধ্যে ২টি ডিভাইসে লগিন আছে। একটি ডিভাইস থেকে লগআউট করো বা অ্যাডমিনকে জানাও');
 }
-async function afterLogin() { await sessRestore(); if (API.presInit) API.presInit(); refreshLive(); startRT(); }
+async function afterLogin() { await sessRestore(); if (API.presInit) API.presInit(); refreshLive(); startRT(); pwPrompt(); }
+function copyTxt(v) {
+  try { if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(v); } catch (e) {}
+  return new Promise(function (res, rej) { try { var t = document.createElement('textarea'); t.value = v; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); var ok = document.execCommand('copy'); document.body.removeChild(t); ok ? res() : rej(); } catch (e) { rej(e); } });
+}
+ACT.cpw = function (t) { var v = t.dataset.v; if (!v) { toast('পাসওয়ার্ড সেভ নেই'); return; } copyTxt(v).then(function () { toast('পাসওয়ার্ড কপি হয়েছে'); }, function () { toast('কপি করা যায়নি'); }); };
+async function pwPrompt() {
+  try {
+    if (!ME || ME.role === 'admin' || !API.hasPw || window.NN_PWASKED) return;
+    window.NN_PWASKED = 1;
+    if (await API.hasPw()) return;
+    setTimeout(function () {
+      if (!ME) return; var m = $('#modal'); if (m && !m.classList.contains('hide')) return;
+      modal('<h3>পাসওয়ার্ড নিশ্চিত করো</h3><p class="muted sm">পাসওয়ার্ড ভুলে গেলে অ্যাডমিন যেন তোমাকে সাহায্য করতে পারে, তাই এখনকার পাসওয়ার্ডটি একবার লিখে নিশ্চিত করো। এটি শুধু অ্যাডমিন দেখতে পারবেন।</p><div class="f"><input class="inp" id="cpwi" type="password" placeholder="তোমার পাসওয়ার্ড" autocomplete="current-password" style="width:100%"></div><div class="msg" id="cpwm" style="color:#f87171;min-height:18px;margin:6px 0"></div><button class="btn pri full" data-a="cpwsave">নিশ্চিত করো</button><button class="btn ghost full" style="margin-top:8px" data-a="close">পরে করব</button>');
+    }, 2500);
+  } catch (e) {}
+}
+ACT.cpwsave = async function (t) {
+  var pw = ($('#cpwi') || {}).value || '', msg = $('#cpwm'); if (!pw) { if (msg) msg.textContent = 'পাসওয়ার্ড লেখো'; return; }
+  t.disabled = true;
+  try { await API.savePw(pw); closeModal(); toast('ধন্যবাদ, নিশ্চিত হয়েছে'); } catch (e) { t.disabled = false; if (msg) msg.textContent = /Invalid login/i.test((e && e.message) || '') ? 'পাসওয়ার্ড ভুল হয়েছে' : errMsg(e); }
+};
 async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
   if (DEMO) API = mkDemo();
