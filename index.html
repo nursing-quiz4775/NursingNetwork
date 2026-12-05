@@ -871,7 +871,7 @@ function mkDemo() {
     D.attempts.slice().sort(function (a, b) { return new Date(a.created_at) - new Date(b.created_at); }).forEach(function (a) {
       if (a.kind !== 'daily' || a.topic !== track || seen[a.uid] || Math.floor((new Date(a.created_at).getTime() + 6 * 3600e3) / 864e5) !== day) return;
       var u = students().filter(function (x) { return x.id === a.uid; })[0]; if (!u) return; seen[a.uid] = 1;
-      rows.push({ name: shortNm(u.name), college: u.college, correct: a.correct, total: a.total, seconds: a.seconds, me: u.phone === D.cur });
+      rows.push({ name: u.name, college: u.college, correct: a.correct, total: a.total, seconds: a.seconds, me: u.phone === D.cur });
     });
     return rows;
   };
@@ -1796,7 +1796,7 @@ function liveForm(c) {
 
 /* ---------- admin ---------- */
 var AS = { tab: 'dash', q: '', st: null };
-var ATABS = [['dash', 'ড্যাশবোর্ড'], ['stu', 'শিক্ষার্থী'], ['rep', 'রিপোর্ট'], ['not', 'নোটিশ ও ক্লাস'], ['now', 'এখন পড়ছে'], ['msg', 'মেসেজ']];
+var ATABS = [['dash', 'ড্যাশবোর্ড'], ['stu', 'শিক্ষার্থী'], ['merit', 'ডেইলি মেরিট'], ['rep', 'রিপোর্ট'], ['not', 'নোটিশ ও ক্লাস'], ['now', 'এখন পড়ছে'], ['msg', 'মেসেজ']];
 function hrs(s) { return bn((s / 3600).toFixed(1)) + ' ঘ'; }
 VIEWS.admin = async function (tk) {
   var head = '<div class="pg-h"><h1>অ্যাডমিন প্যানেল</h1></div><div class="chips">' + ATABS.map(function (x) { return '<button class="chip ' + (AS.tab === x[0] ? 'on' : '') + '" data-a="atab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div><div id="abody">' + skel(4) + '</div>';
@@ -1814,6 +1814,10 @@ VIEWS.admin = async function (tk) {
     } else if (AS.tab === 'rep') {
       var rp = await API.adminReports(); if (tk !== RT) return;
       h = rp.length ? rp.map(function (r) { return '<div class="card"><div class="row sp"><span class="badge ' + (r.status === 'open' ? 'r' : 'g') + '">' + (r.status === 'open' ? 'খোলা' : 'সমাধান') + '</span><span class="muted xs">' + ago(r.created_at) + '</span></div><div class="qt" style="margin:8px 0;font-weight:600">' + esc(r.qtext || '') + '</div><div class="muted sm">নোট: ' + esc(r.note || '—') + '</div><div class="muted xs" style="margin-top:6px">প্রশ্ন আইডি: ' + esc(r.qid) + (r.profiles ? ' · ' + esc(r.profiles.name) + ' (' + esc(r.profiles.phone) + ')' : '') + '</div>' + (r.status === 'open' ? '<button class="btn ok sm" style="margin-top:10px" data-a="rdone" data-id="' + esc(r.id) + '">' + ic('check') + 'সমাধান হয়েছে</button>' : '') + '</div>'; }).join('') : '<div class="card empty">কোনো রিপোর্ট নেই</div>';
+    } else if (AS.tab === 'merit') {
+      var mday = dtDay(), mf = dtClosedToday() ? mday : mday - 1, mh = '<div class="muted sm" style="margin-bottom:10px">প্রতিটি Daily Test-এর আলাদা মেধা তালিকা দেখুন ও PDF ডাউনলোড করুন (শুধু অ্যাডমিন)।</div>';
+      for (var md = mf; md > mf - 30; md--) mh += '<div class="card"><div class="b" style="margin-bottom:8px">' + dtDate(md) + '</div><div class="row">' + Object.keys(DT_TRACK).map(function (k) { return '<button class="btn sm full" data-a="dtmerit" data-t="' + k + '" data-d="' + md + '">🏆 ' + DT_TRACK[k].l + '</button>'; }).join('') + '</div></div>';
+      h = mh;
     } else if (AS.tab === 'now') {
       await refreshLive(); if (tk !== RT) return;
       h = '<div id="anow"></div>';
@@ -2304,10 +2308,8 @@ VIEWS.daily = async function (tk) {
   }).join('');
   var past = [];
   for (var d = day - 1; d >= day - 14; d--) [dtMyTrack()].forEach(function (k) { var st = dtLoad(k, d); if (st) past.push('<button class="li" data-a="dtgo" data-t="' + k + '" data-d="' + d + '"><span class="tt">' + dtDate(d) + ' · ' + DT_TRACK[k].l + '</span><span class="sm">' + (st.done ? bn(st.score) + '/১০০' : 'জমা হয়নি') + '</span></button>'); });
-  var ml = [], mfirst = dtClosedToday() ? day : day - 1;
-  for (var d2 = mfirst; d2 > mfirst - 14; d2--) ml.push('<button class="li" data-a="dtmerit" data-t="' + dtMyTrack() + '" data-d="' + d2 + '"><span class="tt">' + dtDate(d2) + ' · ' + DT_TRACK[dtMyTrack()].l + '</span><span class="sm">🏆 মেধা তালিকা</span></button>');
   var dd = dtDate(day); if (/^[০-৯] /.test(dd)) dd = '০' + dd; dd = dd.replace(/ ([০-৯]{4})$/, ', $1');
-  setMain('<button class="back" data-a="go" data-n="home">' + ic('back') + 'হোম</button><div style="text-align:center;margin-bottom:16px"><h1>Daily Test</h1><div style="margin-top:4px">' + dd + '</div><div class="b" style="margin-top:4px">মার্ক: ১০০ &nbsp; সময়: ' + bn(DT_MIN) + ' মিনিট</div></div>' + cards + (past.length ? '<div class="sec"><h2>আগের পরীক্ষা ও উত্তরপত্র</h2></div><div class="card">' + past.join('') + '</div>' : '') + '<div class="sec"><h2>মেধা তালিকা (প্রতিটি টেস্টের আলাদা)</h2></div><div class="card">' + ml.join('') + '</div>');
+  setMain('<button class="back" data-a="go" data-n="home">' + ic('back') + 'হোম</button><div style="text-align:center;margin-bottom:16px"><h1>Daily Test</h1><div style="margin-top:4px">' + dd + '</div><div class="b" style="margin-top:4px">মার্ক: ১০০ &nbsp; সময়: ' + bn(DT_MIN) + ' মিনিট</div></div>' + cards + (past.length ? '<div class="sec"><h2>আগের পরীক্ষা ও উত্তরপত্র</h2></div><div class="card">' + past.join('') + '</div>' : ''));
 };
 ACT.dtgo = function (t) {
   var k = t.dataset.t, d = +t.dataset.d;
@@ -2361,7 +2363,7 @@ function dtResult() {
   var st = DT.st, att = Object.keys(st.ans).length, review = dtReview(DT.day);
   setMain(pageHead('daily', 'Daily Test', 'ফলাফল') + '<div class="card edge" style="text-align:center"><p class="muted sm">' + dtDate(DT.day) + ' · ' + DT_TRACK[DT.track].l + '</p><div class="yel" style="font-size:52px;font-weight:800">' + bn(st.score) + '<small style="font-size:22px">/১০০</small></div><p class="sm">সঠিক ' + bn(st.score) + ' · ভুল ' + bn(att - st.score) + ' · বাদ ' + bn(DT.qs.length - att) + ' · সময় ' + dur(st.secs) + '</p></div>' +
     '<div class="card">' + dtParts().map(function (p) { return '<div style="margin-bottom:10px"><div class="row sp"><span class="sm">' + p[0] + '</span><b class="sm">' + bn(p[1]) + '/' + bn(p[2]) + '</b></div>' + pbar(pct(p[1], p[2]), '#4ade80') + '</div>'; }).join('') + '</div>' +
-    '<button class="btn pri full" data-a="dtcard">রেজাল্ট কার্ড বানাও</button>' + (review ? '<button class="btn full" style="margin-top:8px" data-a="dtmerit" data-t="' + DT.track + '" data-d="' + DT.day + '">🏆 এই টেস্টের মেধা তালিকা</button>' : '') +
+    '<button class="btn pri full" data-a="dtcard">রেজাল্ট কার্ড বানাও</button>' +
     (review ? '<div class="sec"><h2>উত্তরপত্র</h2></div>' + DT.qs.map(function (q, i) { var mine = st.ans[i]; return '<div class="card q"><div class="qh"><span class="qn">' + bn(i + 1) + '</span><div class="qt">' + esc(q.q) + '</div></div>' + q.o.map(function (o, k) { return '<div class="opt ' + (k === q.a ? 'ok' : (k === mine ? 'bad' : '')) + '"><span class="k">' + LET[k] + '</span><span>' + esc(o) + '</span></div>'; }).join('') + '<div class="src"><span>' + esc(q.src) + '</span><button class="btn sm" data-a="dtrep" data-i="' + i + '">ভুল আছে?</button></div></div>'; }).join('') : '<p class="muted sm" style="text-align:center;margin-top:12px">উত্তরপত্র রাত ১১:৩০টার পর দেখা যাবে।</p>'));
 }
 ACT.dtrep = function (t) { var q = DT.qs[+t.dataset.i]; STU = { qs: [q] }; ACT.rep({ dataset: { q: q.id } }); };
@@ -2378,14 +2380,16 @@ ACT.dtcard = async function () {
   var url = c.toDataURL('image/png');
   c.toBlob(function (b) { CARD_BLOB = b; modal('<h3>রেজাল্ট কার্ড</h3><img alt="রেজাল্ট কার্ড" src="' + url + '" style="width:100%;max-height:56vh;object-fit:contain;margin:10px 0"><div class="row"><button class="btn pri full" data-a="pcshare">শেয়ার</button><a class="btn full" download="daily-test-result.png" href="' + url + '">ডাউনলোড</a></div>'); }, 'image/png');
 };
-/* ---------- Daily Test: merit list (separate for every test) + PDF ---------- */
+/* ---------- Daily Test: merit list (admin only) + PDF ---------- */
 var DM = null;
-ACT.dtmerit = ACT.dtmtrack = function (t) { go('daily', { merit: 1, track: t.dataset.t, day: +t.dataset.d }); };
+ACT.dtmerit = ACT.dtmtrack = function (t) { if (!ME || ME.role !== 'admin') return; go('daily', { merit: 1, track: t.dataset.t, day: +t.dataset.d }); };
 function dtMeritTabs(track, day) {
   return '<div class="chips" style="margin-bottom:10px">' + Object.keys(DT_TRACK).map(function (k) { return '<button class="chip ' + (k === track ? 'on' : '') + '" data-a="dtmtrack" data-t="' + k + '" data-d="' + day + '">' + DT_TRACK[k].l + '</button>'; }).join('') + '</div>';
 }
 async function dtMeritView(track, day, tk) {
-  var head = pageHead('daily', 'Daily Test', 'মেধা তালিকা') + '<div class="muted sm" style="text-align:center;margin:-4px 0 12px">' + dtDate(day) + '</div>' + dtMeritTabs(track, day);
+  if (!ME || ME.role !== 'admin') { go('home'); return; }
+  AS.tab = 'merit';
+  var head = pageHead('admin', 'অ্যাডমিন', 'মেধা তালিকা') + '<div class="muted sm" style="text-align:center;margin:-4px 0 12px">' + dtDate(day) + '</div>' + dtMeritTabs(track, day);
   DM = null;
   if (!dtReview(day)) { setMain(head + '<div class="card empty">মেধা তালিকা রাত ১১:৩০টার পর দেখা যাবে।</div>'); return; }
   setMain(head + '<div id="dmbody">' + skel(5) + '</div>');
@@ -2393,7 +2397,7 @@ async function dtMeritView(track, day, tk) {
   try { rows = await API.dailyMerit(day, DT_TRACK[track].l); } catch (e) { rows = null; }
   if (tk !== RT) return;
   var box = $('#dmbody'); if (!box) return;
-  if (!rows) { box.innerHTML = '<div class="card empty">মেধা তালিকা লোড করা যায়নি।' + (ME && ME.role === 'admin' ? '<br><span class="sm">অ্যাডমিন: Supabase SQL Editor-এ nn-setup.sql চালাও।</span>' : '') + '</div>'; return; }
+  if (!rows) { box.innerHTML = '<div class="card empty">মেধা তালিকা লোড করা যায়নি।<br><span class="sm">Supabase SQL Editor-এ nn-setup.sql চালিয়েছেন তো?</span></div>'; return; }
   rows = rows.slice().sort(function (a, b) { return (b.correct - a.correct) || ((a.seconds || 0) - (b.seconds || 0)); });
   rows.forEach(function (r, i) { var p = rows[i - 1]; r.rank = p && p.correct === r.correct && (p.seconds || 0) === (r.seconds || 0) ? p.rank : i + 1; });
   DM = { track: track, day: day, rows: rows, shown: 100 };
@@ -2403,43 +2407,66 @@ function dtMeritPaint() {
   var box = $('#dmbody'); if (!box || !DM) return;
   var rows = DM.rows, n = rows.length;
   if (!n) { box.innerHTML = '<div class="card empty">এই টেস্টে কেউ অংশ নেয়নি।</div>'; return; }
-  var tot = rows.reduce(function (a, r) { return a + (r.correct || 0); }, 0), me = rows.filter(function (r) { return r.me; })[0], medal = ['🥇', '🥈', '🥉'];
+  var tot = rows.reduce(function (a, r) { return a + (r.correct || 0); }, 0), medal = ['🥇', '🥈', '🥉'];
   var h = '<div class="grid3"><div class="stat"><b>' + bn(n) + '</b><span>অংশগ্রহণ</span></div><div class="stat"><b class="grn">' + bn(rows[0].correct) + '</b><span>সর্বোচ্চ নম্বর</span></div><div class="stat"><b>' + bn(Math.round(tot / n)) + '</b><span>গড় নম্বর</span></div></div>' +
-    (me ? '<div class="card edge" style="text-align:center;margin-top:12px"><span class="muted sm">তোমার অবস্থান</span><div class="yel" style="font-size:34px;font-weight:800">' + bn(me.rank) + '<small style="font-size:16px"> / ' + bn(n) + ' জন</small></div><div class="sm">নম্বর ' + bn(me.correct) + '/' + bn(me.total || 100) + '</div></div>' : '') +
     '<button class="btn pri full" style="margin:12px 0" data-a="dtmpdf">📄 মেধা তালিকা PDF ডাউনলোড</button>';
   h += rows.slice(0, DM.shown).map(function (r) {
-    return '<div class="lb' + (r.me ? ' me' : '') + '"><span class="rk">' + (r.rank <= 3 ? medal[r.rank - 1] : bn(r.rank)) + '</span>' + av(r.name, 'sm') + '<div class="grow"><div class="nm">' + esc(r.name) + '</div><div class="cl">' + esc(r.college || '') + '</div></div><div class="vl">' + bn(r.correct) + '/' + bn(r.total || 100) + '<small>' + dur(r.seconds) + '</small></div></div>';
+    return '<div class="lb"><span class="rk" style="background:#1c1a12;color:#ffd21f;border:1px solid rgba(255,210,31,.35);font-size:' + (r.rank <= 3 ? 18 : 14) + 'px">' + (r.rank <= 3 ? medal[r.rank - 1] : bn(r.rank)) + '</span>' + av(r.name, 'sm') + '<div class="grow"><div class="nm">' + esc(r.name) + '</div><div class="cl">' + esc(r.college || '') + '</div></div><div class="vl">' + bn(r.correct) + '/' + bn(r.total || 100) + '<small>' + dur(r.seconds) + '</small></div></div>';
   }).join('');
   if (n > DM.shown) h += '<button class="btn full" data-a="dtmmore">আরও দেখো (বাকি ' + bn(n - DM.shown) + ' জন)</button>';
   box.innerHTML = h;
 }
 ACT.dtmmore = function () { if (!DM) return; DM.shown += 100; dtMeritPaint(); };
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 ACT.dtmpdf = async function () {
+  if (!ME || ME.role !== 'admin') return;
   if (!DM || !DM.rows.length) { toast('তালিকা খালি'); return; }
   try {
     toast('PDF তৈরি হচ্ছে…');
-    var rows = DM.rows, PER = 32, pages = Math.ceil(rows.length / PER), imgs = [], F = "'Anek Bangla', sans-serif", logo = await loadImg(LOGO), tl = DT_TRACK[DM.track].l;
+    var rows = DM.rows, n = rows.length, P1 = 24, PN = 31, pages = 1 + Math.ceil(Math.max(0, n - P1) / PN), imgs = [], F = "'Anek Bangla', sans-serif", logo = await loadImg(LOGO), tl = DT_TRACK[DM.track].l;
+    var tot = rows.reduce(function (a, r) { return a + (r.correct || 0); }, 0), dline = dtDate(DM.day) + '  •  ' + tl;
     if (document.fonts) { await document.fonts.load('400 24px ' + F, 'ক'); await document.fonts.load('700 24px ' + F, 'ক'); }
     for (var p = 0; p < pages; p++) {
-      var c = document.createElement('canvas'); c.width = 1240; c.height = 1754; var g = c.getContext('2d');
+      var c = document.createElement('canvas'); c.width = 1240; c.height = 1754; var g = c.getContext('2d'), first = p === 0;
+      var from = first ? 0 : P1 + (p - 1) * PN, cnt = first ? P1 : PN, band = first ? 360 : 150;
       g.fillStyle = '#fff'; g.fillRect(0, 0, 1240, 1754);
-      if (logo) g.drawImage(logo, 60, 36, 130, 130);
-      g.textAlign = 'left'; g.fillStyle = '#0b1f17'; g.font = '700 42px ' + F; g.fillText('Daily মডেল টেস্ট — মেধা তালিকা', 215, 92);
-      g.fillStyle = '#065f46'; g.font = '600 27px ' + F; g.fillText(tl + ' · ' + dtDate(DM.day), 215, 135);
-      g.fillStyle = '#475569'; g.font = '400 22px ' + F; g.fillText('মোট অংশগ্রহণকারী ' + bn(rows.length) + ' জন · পৃষ্ঠা ' + bn(p + 1) + '/' + bn(pages), 215, 170);
-      g.fillStyle = '#065f46'; g.fillRect(60, 205, 1120, 50);
+      var gr = g.createLinearGradient(0, 0, 1240, band); gr.addColorStop(0, '#0b2a5b'); gr.addColorStop(1, '#0a6b4a');
+      g.fillStyle = gr; g.fillRect(0, 0, 1240, band);
+      g.fillStyle = '#f5c542'; g.fillRect(0, band, 1240, 7);
+      g.globalAlpha = .07; g.fillStyle = '#fff'; g.beginPath(); g.arc(1120, 40, 190, 0, 7); g.fill(); g.beginPath(); g.arc(100, band - 20, 140, 0, 7); g.fill(); g.globalAlpha = 1;
+      g.textAlign = 'center'; g.fillStyle = '#fff';
+      if (first) {
+        g.save(); g.shadowColor = 'rgba(0,0,0,.28)'; g.shadowBlur = 22; g.shadowOffsetY = 8; g.fillStyle = '#fff'; rrect(g, 545, 26, 150, 150, 34); g.fill(); g.restore();
+        if (logo) g.drawImage(logo, 555, 36, 130, 130);
+        g.fillStyle = '#fff'; g.font = '800 58px ' + F; g.fillText('Daily মডেল টেস্ট', 620, 252);
+        g.fillStyle = '#f5c542'; g.font = '700 38px ' + F; g.fillText('✦  মেধা তালিকা  ✦', 620, 305);
+        g.fillStyle = 'rgba(255,255,255,.9)'; g.font = '500 27px ' + F; g.fillText(dline, 620, 345);
+        var st = [[bn(n) + ' জন', 'অংশগ্রহণকারী', '#0b2a5b'], [bn(rows[0].correct) + '/' + bn(rows[0].total || 100), 'সর্বোচ্চ নম্বর', '#0a6b4a'], [bn(Math.round(tot / n)) + '/' + bn(rows[0].total || 100), 'গড় নম্বর', '#b45309']];
+        st.forEach(function (x, i) { var bx = 60 + i * 385; g.fillStyle = '#f4f8f6'; rrect(g, bx, 392, 350, 86, 18); g.fill(); g.strokeStyle = x[2]; g.lineWidth = 2; g.stroke(); g.fillStyle = x[2]; g.font = '800 34px ' + F; g.fillText(x[0], bx + 175, 435); g.fillStyle = '#475569'; g.font = '500 20px ' + F; g.fillText(x[1], bx + 175, 466); });
+      } else {
+        g.font = '800 42px ' + F; g.fillText('Daily মডেল টেস্ট  •  মেধা তালিকা', 620, 72);
+        g.fillStyle = '#f5c542'; g.font = '600 26px ' + F; g.fillText(dline, 620, 114);
+      }
+      var ty = first ? 505 : 175;
+      g.fillStyle = '#0b2a5b'; rrect(g, 60, ty, 1120, 52, 12); g.fill();
       g.fillStyle = '#fff'; g.font = '700 23px ' + F;
-      g.textAlign = 'left'; g.fillText('ক্রম', 75, 239); g.fillText('নাম', 160, 239); g.fillText('কলেজ', 570, 239);
-      g.textAlign = 'right'; g.fillText('নম্বর', 1075, 239); g.fillText('সময়', 1170, 239);
-      rows.slice(p * PER, (p + 1) * PER).forEach(function (r, i) {
-        var y = 255 + i * 45;
-        g.fillStyle = r.rank <= 3 ? '#fff3c4' : (i % 2 ? '#f3f7f5' : '#ffffff'); g.fillRect(60, y, 1120, 45);
-        g.fillStyle = '#e5e7eb'; g.fillRect(60, y + 44, 1120, 1);
-        g.fillStyle = '#000'; g.font = (r.rank <= 3 ? '700' : '400') + ' 23px ' + F;
-        g.textAlign = 'left'; g.fillText(bn(r.rank), 75, y + 31, 70); g.fillText(r.name || '', 160, y + 31, 395); g.fillText(r.college || '', 570, y + 31, 395);
-        g.textAlign = 'right'; g.font = '700 23px ' + F; g.fillText(bn(r.correct) + '/' + bn(r.total || 100), 1075, y + 31, 100); g.font = '400 22px ' + F; g.fillText(dur(r.seconds), 1170, y + 31, 90);
+      g.textAlign = 'center'; g.fillText('ক্রম', 112, ty + 35); g.textAlign = 'left'; g.fillText('নাম', 185, ty + 35); g.fillText('কলেজ', 580, ty + 35);
+      g.textAlign = 'right'; g.fillText('নম্বর', 1085, ty + 35); g.fillText('সময়', 1170, ty + 35);
+      var tint = { 1: '#fff1b8', 2: '#e8ecf1', 3: '#fbdcc4' }, dot = { 1: '#d99a00', 2: '#8d99a8', 3: '#c2703a' };
+      rows.slice(from, from + cnt).forEach(function (r, i) {
+        var y = ty + 56 + i * 46;
+        g.fillStyle = tint[r.rank] || (i % 2 ? '#f3f7f5' : '#ffffff'); g.fillRect(60, y, 1120, 46);
+        g.fillStyle = '#e5e7eb'; g.fillRect(60, y + 45, 1120, 1);
+        g.textAlign = 'center';
+        if (r.rank <= 3) { g.fillStyle = dot[r.rank]; g.beginPath(); g.arc(112, y + 23, 19, 0, 7); g.fill(); g.fillStyle = '#fff'; g.font = '800 22px ' + F; g.fillText(bn(r.rank), 112, y + 32); }
+        else { g.fillStyle = '#111827'; g.font = '700 22px ' + F; g.fillText(bn(r.rank), 112, y + 32); }
+        g.fillStyle = '#0f172a'; g.font = (r.rank <= 3 ? '700' : '500') + ' 23px ' + F;
+        g.textAlign = 'left'; g.fillText(r.name || '', 185, y + 32, 380); g.fillStyle = '#334155'; g.font = '400 21px ' + F; g.fillText(r.college || '', 580, y + 32, 390);
+        g.textAlign = 'right'; g.fillStyle = '#065f46'; g.font = '800 23px ' + F; g.fillText(bn(r.correct) + '/' + bn(r.total || 100), 1085, y + 32, 105); g.fillStyle = '#475569'; g.font = '400 21px ' + F; g.fillText(dur(r.seconds), 1170, y + 32, 85);
       });
-      g.textAlign = 'center'; g.fillStyle = '#6b7280'; g.font = '400 20px ' + F; g.fillText('Nursing Network · অনুশীলনমূলক মডেল টেস্টের ফল, আসল ভর্তি পরীক্ষার ফলাফল নয়', 620, 1725);
+      g.fillStyle = '#f5c542'; g.fillRect(60, 1690, 1120, 3);
+      g.textAlign = 'center'; g.fillStyle = '#334155'; g.font = '600 21px ' + F; g.fillText('পৃষ্ঠা ' + bn(p + 1) + ' / ' + bn(pages), 620, 1722);
+      g.fillStyle = '#6b7280'; g.font = '400 18px ' + F; g.fillText('Nursing Network  •  অনুশীলনমূলক মডেল টেস্টের ফল', 620, 1746);
       imgs.push(b64bytes(c.toDataURL('image/jpeg', .92).split(',')[1]));
       await new Promise(function (r) { setTimeout(r, 0); });
     }
@@ -3029,7 +3056,7 @@ function vGrade(ok) {
 ACT.vgrade = function (t) { vGrade(t.dataset.k === '1'); };
 ACT.vreset = function () { vMark(VC.d); var k = lsGet(vKey(), {}); vDeck(VC.d).forEach(function (x) { delete k[x.w]; }); lsSet(vKey(), k); render(); };
 var backBase2 = ACT.pback;
-ACT.pback = function () { if (V.n === 'daily' && V.a) go('daily'); else if (V.n === 'vocab' && V.a != null) go('vocab'); else backBase2(); };
+ACT.pback = function () { if (V.n === 'daily' && V.a && V.a.merit) { go('admin'); } else if (V.n === 'daily' && V.a) go('daily'); else if (V.n === 'vocab' && V.a != null) go('vocab'); else backBase2(); };
 
 /* ================= religion heading, district picker ================= */
 var REL_HEAD = { islam: 'নামাজ ও মনোযোগ', hindu: 'পূজা ও প্রার্থনা', buddhist: 'বন্দনা ও ধ্যান', christian: 'প্রার্থনা', other: 'প্রার্থনা ও মনোযোগ' };
